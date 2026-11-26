@@ -1,33 +1,155 @@
 # League of Robots — Agent Harness
 
-An agent harness that runs tasks through the League of Robots as an **orchestrated
-workflow with quality gates**: role-sequenced stages, gate-checked handoffs,
-bounce-back on failure, an on-disk paper trail, and a human sign-off gate that
-nothing gets past.
+<p align="center"><img src="docs/IMG_9736.webp" alt="League of Robots logo" width="320"></p>
 
-Zero dependencies — Python 3 standard library only.
+**In one sentence:** this program organizes a team of AI assistants (each with a
+specific job) to complete a task for you, checks their work at every step, and
+never finishes anything without asking you for a final OK.
 
-## Quick start
+It was built for people who want AI to do more of the work, but want quality
+checks and a human decision at the end, not just a one-shot answer.
+
+---
+
+## How it works
+
+You describe a task in a small text file (a "mission"). The program then walks
+that task through a team of specialists, one step at a time. Each step is a
+different role, and between the steps are **quality gates**: checkpoints that
+either pass the work along or send it back to be fixed.
+
+```mermaid
+flowchart TD
+    A["Your mission<br/>(a small text file)"] --> B["1. Architect<br/>plans the work"]
+    B --> C["2. Implementer<br/>builds it"]
+    C --> D{"3. Tests<br/>pass?"}
+    D -- "no" --> C
+    D -- "yes" --> E{"4. Code review<br/>approves?"}
+    E -- "no" --> C
+    E -- "yes" --> F{"5. Security check<br/>clean?"}
+    F -- "no" --> C
+    F -- "yes" --> G{"6. Final quality<br/>check OK?"}
+    G -- "no" --> B
+    G -- "yes" --> H["7. Release prep<br/>(nothing is deployed)"]
+    H --> I{{"8. YOUR APPROVAL<br/>required, typed by you"}}
+    I -- "you type APPROVE" --> J["Done"]
+    I -- "anything else" --> K["Blocked<br/>(nothing ships)"]
+```
+
+The key idea: **if any check fails, the work goes back to be fixed, not
+forward to be shipped.** And the last gate is always a person: you.
+
+## What a run looks like
+
+When you run a mission, you see a short status summary from every step, then
+the program stops and waits for your approval:
+
+```text
+Mission: example-mission
+- architect: Requirements clarified, design produced, acceptance criteria defined.
+- implementer: Feature implemented per the approved design; deviations: none.
+- test: All acceptance-criteria tests written and passing.
+- review: Code review clean: quality, correctness, maintainability all check out.
+- security: Audit clean: no vulnerable dependencies, injection risks, secrets or misconfigurations found.
+- qa: End-to-end verification of every reported feature complete.
+- release-prep: Release prepared: build and packaging verified, portable, deploy-ready pending sign-off.
+- final-gate: Stage complete.
+
+[final-gate] Release the mission deliverables?
+Type APPROVE to sign off (anything else blocks): APPROVE
+{
+  "status": "complete",
+  "stage": null
+}
+```
+
+If a quality gate catches a problem, the work is sent back and retried. Here is
+a real run where the tests failed once (step order shows the send-back):
+
+```text
+step order: architect -> implementer -> test -> implementer -> test -> review -> security -> qa -> release-prep -> final-gate
+outcome:    complete
+```
+
+Notice `test -> implementer -> test`: the gate caught the failure, returned the
+work to the implementer with the findings, and re-checked it. If the problem
+can't be fixed after a few tries, the mission stops instead of shipping
+something broken.
+
+## Trying it yourself
+
+You need Python 3 on your computer. That is the only requirement; there is
+nothing to install.
+
+Open a terminal in this folder:
 
 ```bash
-# Dry run (mock agents, no API key needed)
+# Watch a full run, no accounts or keys needed (offline demo mode)
 python -m league_harness.cli run examples/missions/example-mission.json
 
-# Validate a mission spec
+# Check that a mission file is valid before running it
 python -m league_harness.cli validate examples/missions/example-mission.json
 
-# Real run against the Mistral API (needs MISTRAL_API_KEY; optional MISTRAL_MODEL)
-export MISTRAL_API_KEY=...
-python -m league_harness.cli run examples/missions/example-mission.json --adapter mistral
-
-# Run the tests
+# Run the automated tests (20 of them)
 python -m unittest discover -s tests
 ```
 
-## What a mission looks like
+During the run, the program pauses at the final gate. Type `APPROVE` to finish,
+or anything else to stop. Nothing happens without that.
 
-A mission is a JSON file: a description, an ordered list of stages (each handled
-by a League role), and a gate per stage:
+To use your own task: copy the example mission file, change `"description"` to
+say what you want done, and run it.
+
+## The team and what each member does
+
+| Role | Member | Their job |
+|---|---|---|
+| `architect` | The Borax Kid | figures out what to build and how |
+| `implementer` | Clamps | builds it |
+| `tester` | Tinny Tim | writes and runs tests |
+| `reviewer` | Robot Santa | judges code quality (GO or NO-GO) |
+| `security` | URL | checks for security problems |
+| `qa` | Malfunctioning Eddie | final end-to-end quality verdict |
+| `devops` | Flexo | packages a release, deploys nothing |
+| `ux` | Calculon | design checks, when the work has a user interface |
+| `techwriter` | Robot 1-X | documentation, when appropriate |
+| `supervisor` | Bender | coordinates the whole run |
+| `owner` | You | the final gate: your typed APPROVE |
+
+## After each run: the paper trail
+
+Every run writes a folder you can open and read:
+
+- `stages.json` - what every step said and did, including retries
+- `decisions.md` - the important choices made, with reasons
+- `challenges.md` - where team members questioned each other's decisions
+
+## Connecting real AI (optional)
+
+Offline demo mode is the default and needs nothing. To have a real Mistral AI
+model do the thinking instead:
+
+```bash
+export MISTRAL_API_KEY=your-key-here        # from console.mistral.ai
+python -m league_harness.cli run examples/missions/example-mission.json --adapter mistral
+```
+
+The program deliberately spaces out its API calls and waits politely when the
+service asks it to slow down. Optional settings: `MISTRAL_MODEL` (which model
+to use) and `MISTRAL_BASE_URL`.
+
+---
+
+# Technical reference
+
+Details for developers, below the plain-language part.
+
+## Mission spec format
+
+A mission is a JSON file: `name`, `description`, optional `max_iterations`
+(default 3), optional `adapter` (`mock` or `mistral`), optional
+`simulate_failures` (mock adapter testing), and optional `stages`. Omit
+`stages` to use the default pipeline shown in the diagram above.
 
 ```json
 {
@@ -45,75 +167,61 @@ by a League role), and a gate per stage:
 }
 ```
 
-Omit `stages` entirely to use the built-in default pipeline
-(architect → implementer → test → review → security → qa → release-prep → final-gate).
-
-## Roles
-
-| Role key | Member | Does |
-|---|---|---|
-| `supervisor` | Bender | coordinates the pipeline, tracks acceptance criteria |
-| `architect` | The Borax Kid | design, requirements, ADRs |
-| `implementer` | Clamps | builds exactly what was approved |
-| `tester` | Tinny Tim | tests every acceptance criterion |
-| `reviewer` | Robot Santa | code quality verdict GO/NO-GO |
-| `security` | URL | dependency/injection/secrets/config audit |
-| `ux` | Calculon | usability + WCAG 2.2 AA when there is a UI |
-| `qa` | Malfunctioning Eddie | end-to-end go/no-go before release prep |
-| `devops` | Flexo | portable release preparation |
-| `techwriter` | Robot 1-X | docs when appropriate, sufficiency-checked |
-| `owner` | Mission Owner | the human final gate: explicit sign-off |
-
-The `owner` role is a generic default: whoever runs the harness is the owner,
-and no release happens without their typed APPROVE.
+Mission names are validated (letters, digits, `-`, `_`, `.`; no path
+characters) because the name becomes a directory. Duplicate stage names and
+unknown roles are rejected up front.
 
 ## Gate types
 
-| Type | Passes when | Use for |
+| Type | Passes when | Typical use |
 |---|---|---|
-| `always` | unconditional | informational stages |
-| `require_flag` | output flag is `true` (e.g. `tests_passed`) | test stages |
-| `require_verdict` | output verdict matches (e.g. `GO`) | review, security, QA |
-| `human` | the owner explicitly types APPROVE | the final release gate |
+| `always` | unconditionally | informational stages |
+| `require_flag` | a named boolean field is `true` | test stages (`tests_passed`) |
+| `require_verdict` | the output verdict matches (e.g. `GO`) | review, security, QA |
+| `human` | the owner types APPROVE at the prompt | the final release gate |
 
-Every gate can name a `bounce_to` stage: on failure, the pipeline routes the work
-back there with the findings as feedback, up to `max_iterations`, then blocks.
+A failed gate with a `bounce_to` routes the findings back to that stage as
+feedback, up to `max_iterations`, then blocks. A failed gate without
+`bounce_to` blocks immediately.
 
-**Live-run lesson:** define gate-flag semantics explicitly in the stage task
-(e.g., "set tests_passed=true if the plan is complete and executable"). Real
-agents interpret flags literally; ambiguous flags cause legitimate blocks.
+**Field-tested lesson:** define what gate flags mean in the stage task text
+(e.g. "set tests_passed=true only when all tests are written AND passing").
+Real models read flags literally; ambiguous definitions cause legitimate
+blocks. This was learned in a live run and is baked into the example spec.
 
-## Run artifacts (the paper trail)
+## Stage output contract
 
-Each run writes a folder you can read:
-
-- `stages.json` — full mission state, every stage output and attempt
-- `decisions.md` — decision log (ADR-style: context, options, decision, consequences)
-- `challenges.md` — peer-challenge rounds (question, answer, outcome)
+Adapters return a JSON object with `summary`, `verdict`, `passed`,
+`tests_passed`, `findings`, `decisions`, `challenges`, and `artifacts`.
+Decisions are recorded ADR-style (context, options, decision, consequences);
+challenges record peer-review rounds (question, answer, outcome).
 
 ## Adapters
 
-- `mock` (default) — deterministic offline agents; supports `simulate_failures`
-  to test failure routing. Great for CI.
-- `mistral` — calls api.mistral.ai; config via `MISTRAL_API_KEY`,
+- `mock` (default): deterministic, offline, zero keys; `simulate_failures`
+  injects gate failures to test routing. Suitable for CI.
+- `mistral`: calls api.mistral.ai. Config: `MISTRAL_API_KEY` (required),
   `MISTRAL_MODEL` (default `mistral-large-latest`), `MISTRAL_BASE_URL`.
-  Requests are paced (1s+ intervals), rate limits and socket timeouts retried
-  with backoff, and reasoning-model content lists (thinking/text parts) are
-  normalized to plain text.
+  Requests are paced (1s minimum interval), 429/5xx and socket timeouts are
+  retried with exponential backoff, and reasoning-model content lists
+  (thinking/text parts) are normalized to plain text, discarding thinking
+  blocks so gates judge the answer, not the scratchpad.
 
-## Repository
+## Architecture and history
 
-Standard git repository. If the `git` binary is unavailable (e.g. in a
-restricted sandbox), `tools/make_git_repo.py` creates the object store by hand
-(zlib + SHA-1, stdlib only); the result is a normal repository any git client
-can read, clone and extend.
+- `docs/architecture.md` - component layout and the six ADRs
+- `docs/session-log-2026-11-26.md` - the full record of the founding session
+- `tools/make_git_repo.py` - stdlib fallback that hand-builds a valid `.git`
+  object store where the git binary is unavailable
 
-## Project history
+## Safety rules
 
-- `docs/architecture.md` — components and ADR-001..006
-- `docs/session-log-2026-11-26.md` — record of the founding session
+`--auto-approve` skips interactive sign-off and is for CI and testing only.
+Nothing is ever published, deployed, or released without the owner's explicit
+approval.
 
-## Safety rule
+---
 
-`--auto-approve` is for CI and testing only. A human gate without it pauses and
-requires typing APPROVE. Nothing releases without that sign-off.
+*Documentation owner: Robot 1-X, League of Robots. Last verified against
+v0.1.1 (20/20 tests passing, mock and mistral adapters both live-tested).
+Feedback: open an issue in this repository.*
