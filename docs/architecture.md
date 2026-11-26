@@ -1,0 +1,77 @@
+# Architecture
+
+## Components
+
+```
+league_harness/
+  agents.py    – role registry; every role's system prompt with standing orders embedded
+  adapters.py  – LLM backends: MockAdapter (offline, deterministic) and MistralAdapter
+  gates.py     – declarative gate rules: always / require_flag / require_verdict / human
+  pipeline.py  – orchestrator: sequences stages, enforces gates, bounces failures
+  state.py     – on-disk mission state: stages.json, decisions.md, challenges.md
+  cli.py       – run / validate commands
+```
+
+## Flow
+
+1. Load and validate the mission spec (fail fast on bad gates, duplicate stages, unknown roles).
+2. For each stage in order: the adapter runs the stage's role with the mission context
+   and all previous stage outputs.
+3. The stage's gate is evaluated against the output:
+   - pass → next stage
+   - fail with `bounce_to` → re-run the target stage with the findings as feedback
+   - fail without a bounce target → mission blocked
+   - `human` gate → the pipeline pauses for explicit sign-off (APPROVE), by default interactively
+4. Every stage output, decision and challenge round is written to the run folder.
+5. The mission is `complete` only when every gate, including the human gate, passes.
+
+## ADRs
+
+### ADR-001: Gates declarative in the mission spec, stages pluggable
+- **Context**: The League's flow varies per mission (a CLI tool needs no UX stage; a docs-only mission needs no test stage).
+- **Options**: hardcode the pipeline in Python; make it data-driven.
+- **Decision**: the pipeline is data-driven; the spec can reorder, skip, or add stages; the orchestrator never changes per mission.
+- **Consequences**: one validated engine, mission specs stay small and readable; the default pipeline covers the standard flow.
+
+### ADR-002: JSON specs, stdlib only, state on disk
+- **Context**: the build environment forbids package installs; the harness should be maximally portable.
+- **Options**: YAML + PyYAML + pytest; JSON + stdlib unittest.
+- **Decision**: JSON mission specs, zero third-party dependencies, run state as plain files (no database).
+- **Consequences**: `pip install` nothing; a mission run is a folder anyone can read; slightly less friendly to hand-edit than YAML (acceptable for v1).
+
+### ADR-003: Paced API adapter with backoff
+- **Context**: the mission owner's standing preference — space out external API calls for large datasets or complex operations, learned from a real rate-limit failure on a bulk API task.
+- **Options**: fire requests as fast as possible; pace every request and back off exponentially on 429/5xx.
+- **Decision**: the Mistral adapter enforces a minimum interval between requests (default 1s) and retries 429/5xx and socket timeouts with exponential backoff, capped.
+- **Consequences**: slower per stage but no quota walls; pacing is configurable via the adapter constructor.
+
+### ADR-004: Lenient output parsing
+- **Context**: LLMs sometimes wrap JSON in code fences or chatter; reasoning models return content as a list of typed parts (thinking/text).
+- **Options**: hard-fail the stage; salvage with a fallback output.
+- **Decision**: normalize content lists to text parts (discarding thinking blocks), strip fences, try to parse; on failure keep the raw text in `summary` with a finding instead of crashing the pipeline.
+- **Consequences**: resilience at the cost of needing gates (not parse success) to decide quality.
+
+### ADR-005: Generic `owner` role instead of a named person
+- **Context**: the final-gate role was initially named after the harness's first owner.
+- **Options**: keep the personal name; use a generic `owner` role whose identity is whoever runs the harness.
+- **Decision**: the role registry exposes `owner` ("Mission Owner"); the default pipeline's final gate uses it, and all prompts/standing orders refer to "the mission owner".
+- **Consequences**: the harness is reusable by anyone without editing prompts; the human sign-off gate is enforced the same way; a regression test pins the generic role.
+
+### ADR-006: Hand-built git object store fallback
+- **Context**: the build sandbox has no `git` binary and forbids package installs, but the project needs a real local repository.
+- **Options**: skip version control until git is available; create the git object store by hand (zlib + SHA-1 from the Python stdlib).
+- **Decision**: `tools/make_git_repo.py` writes blobs, trees, commit objects, `refs/heads/main`, HEAD and config directly — a standards-conformant repository.
+- **Consequences**: the repo is immediately valid for any git client (clone, log, diff); the helper only creates the initial commit and refuses to run over an existing `.git`, so later work should use real git.
+
+## Live-run findings (2026-11-26, mistral-small-latest)
+
+1. **Reasoning models return structured content lists** (thinking + text parts). The
+   adapter now normalizes them; thinking blocks are discarded so gates judge the answer.
+2. **Gate-flag semantics must be explicit in stage tasks.** A planning-run tester
+   honestly reported `tests_passed=false` (no tests executed yet), the gate bounced
+   three times and blocked — correct gate behavior against an ambiguous spec. Fix:
+   define what the flag means in the task text.
+3. **Real agents produce real bounces:** the reviewer issued genuine NO-GOs twice in
+   the completed run; both bounced to the implementer with findings before GO.
+4. Socket read timeouts are retryable transient faults; the adapter now backs off
+   instead of crashing.

@@ -1,0 +1,82 @@
+"""Command line interface for the League of Robots agent harness.
+
+Usage:
+    python -m league_harness.cli run mission.json [--adapter mock|mistral] [--auto-approve] [--out runs/]
+    python -m league_harness.cli validate mission.json
+"""
+
+import argparse
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+from .adapters import AdapterError
+from .pipeline import Pipeline, load_mission
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    mission = load_mission(args.mission)
+    run_dir = str(Path(args.out) / mission["name"])
+    Path(run_dir).mkdir(parents=True, exist_ok=True)
+
+    def human_gate(question: str, summary: str) -> bool:
+        if args.auto_approve:
+            print(f"{question}\n  (auto-approved)")
+            return True
+        print("\n" + summary + "\n")
+        print(question)
+        answer = input("Type APPROVE to sign off (anything else blocks): ").strip()
+        return answer.upper() == "APPROVE"
+
+    try:
+        pipeline = Pipeline(mission, run_dir, human_gate)
+    except AdapterError as e:
+        print(f"adapter error: {e}", file=sys.stderr)
+        return 2
+
+    result = pipeline.run()
+    print(json.dumps({k: v for k, v in result.items() if k != "output"}, indent=2))
+    print(f"run artifacts: {run_dir}")
+    return 0 if result["status"] == "complete" else 1
+
+
+def cmd_validate(args: argparse.Namespace) -> int:
+    load_mission(args.mission)
+    print(f"{args.mission}: valid mission spec")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="league-harness",
+                                     description="Orchestrated League of Robots workflows with quality gates")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_run = sub.add_parser("run", help="run a mission through the pipeline")
+    p_run.add_argument("mission")
+    p_run.add_argument("--adapter", choices=["mock", "mistral"], default=None)
+    p_run.add_argument("--auto-approve", action="store_true",
+                       help="skip interactive human gates (CI / testing only)")
+    p_run.add_argument("--out", default="runs")
+    p_run.set_defaults(func=cmd_run)
+
+    p_val = sub.add_parser("validate", help="validate a mission spec")
+    p_val.add_argument("mission")
+    p_val.set_defaults(func=cmd_validate)
+
+    args = parser.parse_args(argv)
+    if getattr(args, "adapter", None):
+        # Let the CLI override the spec's adapter choice, without writing
+        # into the mission spec's (possibly read-only) directory.
+        with open(args.mission, encoding="utf-8") as f:
+            spec = json.load(f)
+        spec["adapter"] = args.adapter
+        with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False,
+                                         encoding="utf-8") as tf:
+            json.dump(spec, tf, indent=2)
+            args.mission = tf.name
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

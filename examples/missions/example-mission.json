@@ -1,0 +1,20 @@
+{
+  "name": "example-mission",
+  "description": "Example mission: build a small CLI utility. Edit this spec to describe your own mission; each stage is handled by its League role.",
+  "max_iterations": 3,
+  "stages": [
+    {"name": "architect", "role": "architect", "task": "Clarify the goal, pick a stack, produce the design and acceptance criteria."},
+    {"name": "implementer", "role": "implementer", "task": "Implement the design exactly as approved; flag deviations."},
+    {"name": "test", "role": "tester", "task": "Write and run tests for every acceptance criterion; report pass/fail with evidence. Define what the flag means: set tests_passed=true only when all tests are written AND passing.",
+     "gate": {"type": "require_flag", "flag": "tests_passed", "bounce_to": "implementer"}},
+    {"name": "review", "role": "reviewer", "task": "Review quality, correctness, maintainability. Verdict GO or NO-GO with findings.",
+     "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "implementer"}},
+    {"name": "security", "role": "security", "task": "Audit dependencies, injection, authn/authz, secrets, configuration.",
+     "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "implementer"}},
+    {"name": "qa", "role": "qa", "task": "Verify every reported feature end-to-end; issue the go/no-go verdict.",
+     "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "architect"}},
+    {"name": "release-prep", "role": "devops", "task": "Prepare a portable release; nothing deploys without the owner's sign-off."},
+    {"name": "final-gate", "role": "owner", "task": "Final review.",
+     "gate": {"type": "human", "prompt": "Release the mission deliverables?"}}
+  ]
+}
