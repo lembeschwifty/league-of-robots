@@ -15,6 +15,20 @@ from .adapters import AdapterError
 from .pipeline import Pipeline, load_mission
 
 
+def _prompt_sign_off() -> str:
+    """Read the owner's sign-off; closed stdin (EOF) blocks instead of crashing.
+
+    Found in live mission testing: a run whose stdin is closed (CI, scripts,
+    redirected input) raised EOFError at the human gate and lost the run
+    summary. EOF is not an approval, so it must read as a block.
+    """
+    try:
+        return input("Type APPROVE to sign off (anything else blocks): ")
+    except EOFError:
+        print("  (no sign-off available: stdin closed; blocking)")
+        return ""
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     mission = load_mission(args.mission)
     run_dir = str(Path(args.out) / mission["name"])
@@ -26,7 +40,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             return True
         print("\n" + summary + "\n")
         print(question)
-        answer = input("Type APPROVE to sign off (anything else blocks): ").strip()
+        answer = _prompt_sign_off().strip()
         return answer.upper() == "APPROVE"
 
     try:
