@@ -169,9 +169,8 @@ class TestPipeline(unittest.TestCase):
         final = [s for s in DEFAULT_PIPELINE if s["name"] == "final-gate"][0]
         self.assertEqual(final["role"], "owner")
         self.assertIn("owner", VALID_ROLES)
-        self.assertNotIn("lemb", VALID_ROLES)
-        self.assertNotIn("Lem B.", ROLES["owner"]["prompt"])
-        self.assertNotIn("Lem B.", ROLES["owner"]["name"])
+        self.assertEqual(ROLES["owner"]["name"], "Mission Owner")
+        self.assertIn("mission owner", ROLES["owner"]["prompt"].lower())
 
 
 if __name__ == "__main__":

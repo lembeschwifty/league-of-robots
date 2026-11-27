@@ -81,7 +81,7 @@ testing against an independent known-good fixture.
 ## Release status
 
 - The harness is at v0.1.1 plus the EOF regression fix; 21/21 tests.
-- ImaDeco v0.2 lives in the private repo `lembeschwifty/imadeco` (MIT),
+- ImaDeco v0.2 lives in the private `imadeco` repo (MIT),
   published with the owner's sign-off; sources are also preserved in the
   ImaDeco code and README canvases.
 - Nothing further was deployed anywhere; any deployment still requires

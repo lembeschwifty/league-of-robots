@@ -54,8 +54,8 @@ git object store fallback (sandbox lacks the git binary).
 
 ## Mission 1.1: de-personalize the final-gate role
 
-- Owner request: make the "Lem B." role a generic default instead of their name.
-- Change: `lemb` role → generic `owner` ("Mission Owner"); default pipeline and
+- Owner request: make the owner role a generic default instead of a person's name.
+- Change: the personal-name role → generic `owner` ("Mission Owner"); default pipeline and
   example spec updated; all prompts/standing orders now say "the mission owner".
 - Regression test added pinning the generic role. 20/20 tests passing.
 - Version bumped to 0.1.1; ADR-005 recorded.
