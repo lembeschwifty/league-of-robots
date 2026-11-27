@@ -186,9 +186,12 @@ imadeco/
     gif.py          # LZW, interlace, transparency, frame counting
   encoder/
     png.py          # minimal 8-bit L/RGB/RGBA PNG writer
-  decoders also expose walk() (bitstream structure report) and salvage()
 tests/              # 60 tests, incl. independent fixture writers
 ```
+
+Each decoder module also exposes `walk()` (the bitstream structure report
+used by inspect and verify) and, where supported, `salvage()` (lenient
+recovery of damaged files).
 
 Adding a new format is one file and a decorator (this exact pattern is
 verified):
