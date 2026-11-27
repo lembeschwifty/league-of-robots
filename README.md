@@ -387,7 +387,7 @@ passing against v0.3.0):
 
 ## Architecture and history
 
-- `docs/architecture.md` - component layout and the seven ADRs
+- `docs/architecture.md` - component layout and the eight ADRs
 - `docs/phases.md` - the League's mission phases, with the phase picture (`docs/phases-diagram.svg`, light and dark variants)
 - `docs/session-log-2026-11-26.md` - the full record of the founding session
 - `tools/make_git_repo.py` - stdlib fallback that hand-builds a valid `.git`
