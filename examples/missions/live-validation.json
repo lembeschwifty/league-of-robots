@@ -1,0 +1,9 @@
+{
+  "name": "live-validation",
+  "description": "Live validation mission: a deliberately tiny build so the League's real pipeline exercises the v0.3 cost controls (metering, resume, context budget) and the v0.5 latency/memory work (streaming, pre-flight probe, curated context) against a real Mistral backend. Runs on the lite profile (7 stages) to keep API spend around $0.01-0.05.",
+  "profile": "lite",
+  "interfaces": ["cli"],
+  "max_iterations": 3,
+  "model": "mistral-small-latest",
+  "goal": "Build tempc: a single-file Python 3 CLI utility that converts temperatures between Celsius, Fahrenheit and Kelvin. Usage: python3 tempc.py <value><unit> -> prints the value in the other two units, e.g. 'python3 tempc.py 100C' prints the Fahrenheit and Kelvin equivalents. Stdlib only. Include a short README section in the output."
+}

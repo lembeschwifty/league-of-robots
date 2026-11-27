@@ -24,6 +24,13 @@ Dates are YYYY-MM-DD.
   GitHub-hosted runners only — no new dependencies, no paid services,
   keeping the zero-infra posture.
 
+- **Live-validation example mission**: `examples/missions/live-validation.json`,
+  a deliberately tiny lite-profile build (mission-level model
+  `mistral-small-latest`) sized for ~$0.01–0.05 of API spend, for validating
+  the cost controls, streaming, metering and pre-flight probe against a real
+  backend. Dry-run verified against the mock adapter (complete, 10 calls,
+  usage blocks on every stage).
+
 ## [0.5.0] - 2026-11-27
 
 ### Added
