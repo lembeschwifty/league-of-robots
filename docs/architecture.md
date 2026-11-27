@@ -24,6 +24,9 @@ league_harness/
    - `human` gate → the pipeline pauses for explicit sign-off (APPROVE), by default interactively
 4. Every stage output, decision and challenge round is written to the run folder.
 5. The mission is `complete` only when every gate, including the human gate, passes.
+   After sign-off, the debrief stage records the post-deployment review (ADR-007):
+   mission end to end, issues found and solved, total cost to deploy, and
+   recommendations for future features and improvements.
 
 ## ADRs
 
@@ -62,6 +65,12 @@ league_harness/
 - **Options**: skip version control until git is available; create the git object store by hand (zlib + SHA-1 from the Python stdlib).
 - **Decision**: `tools/make_git_repo.py` writes blobs, trees, commit objects, `refs/heads/main`, HEAD and config directly — a standards-conformant repository.
 - **Consequences**: the repo is immediately valid for any git client (clone, log, diff); the helper only creates the initial commit and refuses to run over an existing `.git`, so later work should use real git.
+
+### ADR-007: UAT gate (Fry) and a post-sign-off debrief stage in the default pipeline
+- **Context**: the mission owner added two steps to the League's process (2026-11-27): Fry, a user acceptance testing role that simulates standard and edge-case users with per-scenario verdicts, and a post-deployment debrief phase recording the mission review, issues found and solved, the total cost to deploy, and recommendations for future improvements.
+- **Options**: leave both as opt-in stages in mission specs only; bake them into the default pipeline; model the debrief as an external process outside the run.
+- **Decision**: the default pipeline gains a `uat` stage (role `uat`, `require_verdict` GO, `bounce_to` implementer) between `qa` and `release-prep`, and a `debrief` stage after the human gate (role `supervisor`, `always` gate, explicit debrief task) so the record lands in the run's paper trail.
+- **Consequences**: the human gate is no longer the literal last stage, but it still gates the release itself: a blocked sign-off means no debrief; the debrief cannot block a mission (`always` gate); UAT failures bounce to the implementer like review and security; the pipeline shape regression test was updated to pin uat between qa and release-prep with the debrief last; mission specs can still reorder or skip both stages (ADR-001).
 
 ## Live-run findings (2026-11-26, mistral-small-latest)
 

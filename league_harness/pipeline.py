@@ -26,9 +26,17 @@ DEFAULT_PIPELINE = [
      "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "implementer"}},
     {"name": "qa",         "role": "qa",
      "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "architect"}},
+    {"name": "uat",       "role": "uat",
+     "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "implementer"}},
     {"name": "release-prep", "role": "devops", "gate": None},
     {"name": "final-gate", "role": "owner",
      "gate": {"type": "human", "prompt": "Release the mission deliverables?"}},
+    {"name": "debrief",   "role": "supervisor",
+     "task": "Convene the post-deployment debrief: (1) end-to-end mission review, "
+             "(2) issues found and how they were solved, (3) total cost to deploy the "
+             "app (compute, external services, paid APIs/infra, manual effort), and "
+             "(4) recommendations for future features and improvements.",
+     "gate": {"type": "always"}},
 ]
 
 
@@ -47,7 +55,7 @@ def _validate_mission(mission: dict[str, Any]) -> None:
     if not re.fullmatch(r"[\w][\w.-]{0,63}", mission["name"]):
         raise ValueError(
             "Mission name must be 1-64 chars of letters, digits, '_', '-', '.' "
-            f"and cannot start with a dot/slash; got {mission['name']!r}"
+            f"and cannot start with a dot/slash; got: {mission['name']!r}"
         )
     stages = mission.get("stages") or DEFAULT_PIPELINE
     names = [s.get("name") for s in stages]

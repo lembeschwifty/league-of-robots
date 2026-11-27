@@ -30,14 +30,17 @@ flowchart TD
     F -- "no" --> C
     F -- "yes" --> G{"6. Final quality<br/>check OK?"}
     G -- "no" --> B
-    G -- "yes" --> H["7. Release prep<br/>(nothing is deployed)"]
-    H --> I{{"8. YOUR APPROVAL<br/>required, typed by you"}}
+    G -- "yes" --> GA{"7. User acceptance<br/>testing passes?"}
+    GA -- "no" --> C
+    GA -- "yes" --> H["8. Release prep<br/>(nothing is deployed)"]
+    H --> I{{"9. YOUR APPROVAL<br/>required, typed by you"}}
     I -- "you type APPROVE" --> J["Done"]
     I -- "anything else" --> K["Blocked<br/>(nothing ships)"]
+    J --> L["10. Post-deployment<br/>debrief (recorded)"]
 ```
 
 The key idea: **if any check fails, the work goes back to be fixed, not
-forward to be shipped.** And the last gate is always a person: you.
+forward to be shipped.** And the release gate is always a person: you.
 
 ## What a run looks like
 
@@ -52,6 +55,7 @@ Mission: example-mission
 - review: Code review clean: quality, correctness, maintainability all check out.
 - security: Audit clean: no vulnerable dependencies, injection risks, secrets or misconfigurations found.
 - qa: End-to-end verification of every reported feature complete.
+- uat: UAT complete: standard and edge-case user journeys pass with per-scenario verdicts.
 - release-prep: Release prepared: build and packaging verified, portable, deploy-ready pending sign-off.
 - final-gate: Stage complete.
 
@@ -63,11 +67,16 @@ Type APPROVE to sign off (anything else blocks): APPROVE
 }
 ```
 
+After your sign-off, the debrief stage runs and files the post-deployment
+record: what happened end to end, which issues were found and how they were
+solved, the total cost to deploy, and recommendations for future features
+and improvements.
+
 If a quality gate catches a problem, the work is sent back and retried. Here is
 a real run where the tests failed once (step order shows the send-back):
 
 ```text
-step order: architect -> implementer -> test -> implementer -> test -> review -> security -> qa -> release-prep -> final-gate
+step order: architect -> implementer -> test -> implementer -> test -> review -> security -> qa -> uat -> release-prep -> final-gate -> debrief
 outcome:    complete
 ```
 
@@ -78,8 +87,7 @@ something broken.
 
 ## Trying it yourself
 
-You need Python 3.10 or newer on your computer. That is the only requirement;
-there is nothing to install.
+You need Python 3.10 or newer on your computer. That is the only requirement; there is nothing to install.
 
 Open a terminal in this folder:
 
@@ -90,7 +98,7 @@ python -m league_harness.cli run examples/missions/example-mission.json
 # Check that a mission file is valid before running it
 python -m league_harness.cli validate examples/missions/example-mission.json
 
-# Run the automated tests (21 of them)
+# Run the automated tests (25 of them)
 python -m unittest discover -s tests
 ```
 
@@ -110,17 +118,24 @@ say what you want done, and run it.
 | `reviewer` | Robot Santa | judges code quality (GO or NO-GO) |
 | `security` | URL | checks for security problems |
 | `qa` | Malfunctioning Eddie | final end-to-end quality verdict |
+| `uat` | Fry | user acceptance testing: standard and edge-case users (GO or NO-GO) |
 | `devops` | Flexo | packages a release, deploys nothing |
 | `ux` | Calculon | design checks, when the work has a user interface |
 | `techwriter` | Robot 1-X | documentation, when appropriate |
-| `supervisor` | Bender | coordinates the whole run |
+| `supervisor` | Bender | coordinates the whole run; convenes the debrief |
 | `owner` | You | the final gate: your typed APPROVE |
+
+Fry is the stand-in for real users: he walks end-to-end journeys as a
+standard user and as edge-case users (first-timers, unusual input, empty
+states, interruptions), and issues a pass / pass-with-concerns / fail verdict
+per scenario. Tinny Tim verifies the code, Eddie verifies the features; Fry
+verifies it works for humans.
 
 ## After each run: the paper trail
 
 Every run writes a folder you can open and read:
 
-- `stages.json` - what every step said and did, including retries
+- `stages.json` - what every step said and did, including retries, and the debrief
 - `decisions.md` - the important choices made, with reasons
 - `challenges.md` - where team members questioned each other's decisions
 
@@ -133,6 +148,11 @@ runs/my-mission/
   decisions.md     ADR-style entries: context, options, decision, consequences
   challenges.md    peer-review rounds: question, answer, outcome
 ```
+
+The last recorded stage of a completed run is the debrief: the post-deployment
+record of the mission end to end, the issues found and how they were solved,
+the total cost to deploy, and recommendations for future features and
+improvements. It only runs after your sign-off: a blocked release has no debrief.
 
 ## Connecting real AI (optional)
 
@@ -185,9 +205,9 @@ unknown roles are rejected up front.
 
 | Type | Passes when | Typical use |
 |---|---|---|
-| `always` | unconditionally | informational stages |
+| `always` | unconditionally | informational stages (the debrief) |
 | `require_flag` | a named boolean field is `true` | test stages (`tests_passed`) |
-| `require_verdict` | the output verdict matches (e.g. `GO`) | review, security, QA |
+| `require_verdict` | the output verdict matches (e.g. `GO`) | review, security, QA, UAT |
 | `human` | the owner types APPROVE at the prompt | the final release gate |
 
 A failed gate with a `bounce_to` routes the findings back to that stage as
@@ -254,8 +274,15 @@ fast instead of silently doing nothing.
 | 4 | review | reviewer | `require_verdict` (`GO`) | implementer |
 | 5 | security | security | `require_verdict` (`GO`) | implementer |
 | 6 | qa | qa | `require_verdict` (`GO`) | architect |
-| 7 | release-prep | devops | none | - |
-| 8 | final-gate | owner | `human` (your typed `APPROVE`) | - |
+| 7 | uat | uat (Fry) | `require_verdict` (`GO`) | implementer |
+| 8 | release-prep | devops | none | - |
+| 9 | final-gate | owner | `human` (your typed `APPROVE`) | - |
+| 10 | debrief | supervisor (Bender) | `always` (informational) | - |
+
+The debrief stage carries an explicit task: end-to-end mission review, issues
+found and how they were solved, total cost to deploy the app, and
+recommendations for future features and improvements. It runs only after the
+human gate passes and can never block the mission (see ADR-007).
 
 Default settings when the mission spec does not say otherwise:
 
@@ -295,28 +322,30 @@ The short version; full context, options and consequences in
 | ADR-004 | Lenient output parsing: strip code fences, normalize content lists, salvage with findings instead of crashing |
 | ADR-005 | The final-gate role is the generic `owner`, never a named person |
 | ADR-006 | `tools/make_git_repo.py` hand-builds a valid `.git` object store where the git binary is unavailable |
+| ADR-007 | The default pipeline gains a UAT gate (Fry) between QA and release prep, and an always-pass debrief stage after the human gate |
 
 ## Test suite
 
-Run everything with `python -m unittest discover -s tests` (21 tests, all
-passing against v0.1.1 plus the EOF regression test):
+Run everything with `python -m unittest discover -s tests` (25 tests, all
+passing against v0.2.0):
 
 | File | Tests | What it verifies |
 |---|---|---|
 | `tests/test_gates.py` | 8 | each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent `bounce_to`) are rejected |
-| `tests/test_pipeline.py` | 12 | clean runs complete; state files are written; gate failures bounce back and recover; persistent failures block at `max_iterations`; human gate blocks without sign-off and passes with it; mission specs are validated (duplicate stages, path traversal in names); `--adapter` never writes files next to the spec; the default pipeline ends in a human gate with the generic `owner` role |
+| `tests/test_pipeline.py` | 16 | clean runs complete; state files are written; gate failures bounce back and recover; persistent failures block at `max_iterations`; human gate blocks without sign-off and passes with it; mission specs are validated (duplicate stages, path traversal in names); `--adapter` never writes files next to the spec; the default pipeline shape (UAT between QA and release prep, human gate before the debrief, debrief last); the UAT gate bounces to the implementer and recovers; Fry's role is registered; the debrief only runs after sign-off and is recorded; the default pipeline ends with the generic `owner` role at the human gate |
 | `tests/test_cli_eof.py` | 1 | regression: closed stdin at the human gate blocks with exit code 1 and a clear message, no traceback (found in a live run) |
 
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | mission complete (every gate passed, including your sign-off) |
+| 0 | mission complete (every gate passed, including your sign-off, and the debrief was recorded) |
 | 1 | mission blocked: a gate failed without a bounce target, `max_iterations` was exceeded, or sign-off was not given |
 
 ## Architecture and history
 
-- `docs/architecture.md` - component layout and the six ADRs
+- `docs/architecture.md` - component layout and the seven ADRs
+- `docs/phases.md` - the League's mission phases, with the phase picture (`docs/phases-diagram.svg`, light and dark variants)
 - `docs/session-log-2026-11-26.md` - the full record of the founding session
 - `tools/make_git_repo.py` - stdlib fallback that hand-builds a valid `.git`
   object store where the git binary is unavailable
@@ -330,6 +359,6 @@ approval.
 ---
 
 *Documentation owner: Robot 1-X, League of Robots. Last verified against
-v0.1.1 plus the EOF regression test (21/21 tests passing, mock and mistral
-adapters both live-tested; test table, ADR list and default rules verified
-against the source on 2026-11-27). Feedback: open an issue in this repository.*
+v0.2.0 (25/25 tests passing, mock and mistral adapters live-tested; test
+table, ADR list, default pipeline and phase picture verified against the
+source on 2026-11-27). Feedback: open an issue in this repository.*

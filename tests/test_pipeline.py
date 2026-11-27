@@ -105,9 +105,63 @@ class TestPipeline(unittest.TestCase):
 
     def test_default_pipeline_shape(self):
         names = [s["name"] for s in DEFAULT_PIPELINE]
-        self.assertEqual(names[-1], "final-gate")  # human gate is always last
+        # The debrief is the only stage after the human gate: it is the
+        # post-deployment record, convened by the supervisor (ADR-007).
+        self.assertEqual(names[-1], "debrief")
+        self.assertIn("final-gate", names)
+        self.assertIn("uat", names)  # Fry's UAT stage
         self.assertIn("security", names)
         self.assertIn("qa", names)
+        # The human gate still comes after every quality gate.
+        self.assertLess(names.index("uat"), names.index("final-gate"))
+        self.assertLess(names.index("release-prep"), names.index("final-gate"))
+
+    def test_uat_stage_sits_between_qa_and_release_prep(self):
+        # Fry runs user acceptance testing after Eddie's QA GO and before
+        # release preparation; a UAT NO-GO bounces to the implementer.
+        names = [s["name"] for s in DEFAULT_PIPELINE]
+        self.assertLess(names.index("qa"), names.index("uat"))
+        self.assertLess(names.index("uat"), names.index("release-prep"))
+        uat = [s for s in DEFAULT_PIPELINE if s["name"] == "uat"][0]
+        self.assertEqual(uat["role"], "uat")
+        self.assertEqual(uat["gate"]["verdict"], "GO")
+        self.assertEqual(uat["gate"]["bounce_to"], "implementer")
+
+    def test_fry_role_registered(self):
+        self.assertIn("uat", VALID_ROLES)
+        self.assertEqual(ROLES["uat"]["name"], "Fry")
+        prompt = ROLES["uat"]["prompt"]
+        self.assertIn("user acceptance", prompt.lower())
+        self.assertIn("edge", prompt.lower())
+
+    def test_uat_gate_failure_bounces_to_implementer_then_recovers(self):
+        mission = {
+            "name": "t-uat-bounce",
+            "description": "test with one simulated UAT failure",
+            "max_iterations": 5,
+            "simulate_failures": [{"stage": "uat", "times": 1}],
+        }
+        result = make_pipeline(mission).run()
+        # The simulated UAT failure bounces to 'implementer', fixes, and completes.
+        self.assertEqual(result["status"], "complete")
+
+    def test_debrief_runs_after_sign_off_and_is_recorded(self):
+        # The debrief is a post-sign-off informational stage: it only runs
+        # after the owner approves, and its output lands in the paper trail.
+        mission = {"name": "t-debrief", "description": "test"}
+        tmp = tempfile.mkdtemp()
+        result = Pipeline(mission, tmp, lambda q, s: True).run()
+        self.assertEqual(result["status"], "complete")
+        stages = json.loads((Path(tmp) / "stages.json").read_text())
+        stage_names = [s["stage"] for s in stages["stages"]]
+        self.assertIn("debrief", stage_names)
+        self.assertLess(stage_names.index("final-gate"), stage_names.index("debrief"))
+        debrief = [s for s in stages["stages"] if s["stage"] == "debrief"][0]
+        self.assertEqual(debrief["role"], "supervisor")
+        # No sign-off, no debrief: the run blocks at the final gate.
+        result_blocked = Pipeline({"name": "t-debrief-no", "description": "test"},
+                                   tempfile.mkdtemp(), lambda q, s: False).run()
+        self.assertEqual(result_blocked["status"], "blocked")
 
     def test_owner_role_is_generic_default(self):
         # Regression: the final-gate role must be the generic 'owner' role,

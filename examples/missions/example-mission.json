@@ -13,8 +13,11 @@
      "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "implementer"}},
     {"name": "qa", "role": "qa", "task": "Verify every reported feature end-to-end; issue the go/no-go verdict.",
      "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "architect"}},
+    {"name": "uat", "role": "uat", "task": "Run user acceptance testing: simulate the standard user and edge-case users, walk end-to-end journeys, and report pass/pass-with-concerns/fail per scenario. Verdict GO only when no scenario fails.",
+     "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "implementer"}},
     {"name": "release-prep", "role": "devops", "task": "Prepare a portable release; nothing deploys without the owner's sign-off."},
     {"name": "final-gate", "role": "owner", "task": "Final review.",
-     "gate": {"type": "human", "prompt": "Release the mission deliverables?"}}
+     "gate": {"type": "human", "prompt": "Release the mission deliverables?"}},
+    {"name": "debrief", "role": "supervisor", "task": "Convene the post-deployment debrief: end-to-end mission review, issues found and how they were solved, total cost to deploy the app, and recommendations for future features and improvements."}
   ]
 }

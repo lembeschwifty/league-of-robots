@@ -41,6 +41,7 @@ DEFAULT_MOCK_SUMMARY = {
     "security": "Audit clean: no vulnerable dependencies, injection risks, secrets or misconfigurations found.",
     "ux": "Interface meets usability and WCAG 2.2 AA checks.",
     "qa": "End-to-end verification of every reported feature complete.",
+    "uat": "UAT complete: standard and edge-case user journeys pass with per-scenario verdicts.",
     "devops": "Release prepared: build and packaging verified, portable, deploy-ready pending sign-off.",
     "techwriter": "Documentation drafted and sufficiency checked.",
     "supervisor": "Pipeline coordinated; acceptance criteria tracked; no blockers.",
