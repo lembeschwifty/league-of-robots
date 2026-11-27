@@ -1,9 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1630 880" font-family="-apple-system, 'Segoe UI', Inter, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2100 880" font-family="-apple-system, 'Segoe UI', Inter, Arial, sans-serif">
   <defs>
     <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34D399"/><stop offset="1" stop-color="#10B981"/></linearGradient>
     <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FBBF24"/><stop offset="1" stop-color="#F59E0B"/></linearGradient>
     <linearGradient id="g3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F87171"/><stop offset="1" stop-color="#EF4444"/></linearGradient>
     <linearGradient id="g4" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A78BFA"/><stop offset="1" stop-color="#8B5CF6"/></linearGradient>
+    <linearGradient id="g6" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#A5B4FC"/><stop offset="1" stop-color="#6366F1"/></linearGradient>
     <linearGradient id="g5" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2DD4BF"/><stop offset="1" stop-color="#14B8A6"/></linearGradient>
     <linearGradient id="ggate" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FDE68A"/><stop offset="1" stop-color="#F59E0B"/></linearGradient>
     <linearGradient id="gpub" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#34D399"/><stop offset="1" stop-color="#059669"/></linearGradient>
@@ -13,23 +14,23 @@
     <marker id="arrg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748B"/></marker>
   </defs>
 
-  <rect x="0" y="0" width="1630" height="880" fill="#0B1120"/>
+  <rect x="0" y="0" width="2100" height="880" fill="#0B1120"/>
 
   <!-- Title -->
-  <text x="815" y="42" text-anchor="middle" font-size="27" font-weight="800" fill="#0F172A" letter-spacing="0.5">THE LEAGUE OF ROBOTS</text>
-  <text x="815" y="66" text-anchor="middle" font-size="13" fill="#94A3B8">How the team functions and how a mission gets accomplished</text>
+  <text x="1050" y="42" text-anchor="middle" font-size="27" font-weight="800" fill="#0F172A" letter-spacing="0.5">THE LEAGUE OF ROBOTS</text>
+  <text x="1050" y="66" text-anchor="middle" font-size="13" fill="#94A3B8">How the team functions and how a mission gets accomplished</text>
 
   <!-- Lem B. -->
-  <rect x="685" y="84" width="260" height="42" rx="21" fill="#F8FAFC" filter="url(#shs)"/>
-  <text x="815" y="110" text-anchor="middle" font-size="12.5" font-weight="700" fill="#F8FAFC">LEM B. ENTRUSTS THE MISSION</text>
-  <line x1="815" y1="126" x2="815" y2="142" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <rect x="920" y="84" width="260" height="42" rx="21" fill="#F8FAFC" filter="url(#shs)"/>
+  <text x="1050" y="110" text-anchor="middle" font-size="12.5" font-weight="700" fill="#F8FAFC">LEM B. ENTRUSTS THE MISSION</text>
+  <line x1="1050" y1="126" x2="1050" y2="142" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
 
   <!-- Bender -->
-  <rect x="590" y="144" width="450" height="64" rx="14" fill="#1E293B" stroke="#334155" filter="url(#shs)"/>
-  <rect x="590" y="144" width="6" height="64" rx="3" fill="#3B82F6"/>
-  <text x="822" y="167" text-anchor="middle" font-size="13.5" font-weight="800" fill="#F8FAFC">BENDER · SUPERVISOR</text>
-  <text x="822" y="186" text-anchor="middle" font-size="10.5" fill="#94A3B8">Assigns roles · sequences work · tracks acceptance criteria and blockers · reports to Lem B.</text>
-  <line x1="680" y1="208" x2="200" y2="236" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <rect x="825" y="144" width="450" height="64" rx="14" fill="#1E293B" stroke="#334155" filter="url(#shs)"/>
+  <rect x="825" y="144" width="6" height="64" rx="3" fill="#3B82F6"/>
+  <text x="1057" y="167" text-anchor="middle" font-size="13.5" font-weight="800" fill="#F8FAFC">BENDER · SUPERVISOR</text>
+  <text x="1057" y="186" text-anchor="middle" font-size="10.5" fill="#94A3B8">Assigns roles · sequences work · tracks acceptance criteria and blockers · reports to Lem B.</text>
+  <line x1="915" y1="208" x2="200" y2="236" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
 
   <!-- ============ PHASE 1: PLAN ============ -->
   <rect x="24" y="240" width="330" height="344" rx="16" fill="#1E293B" stroke="#334155" filter="url(#sh)"/>
@@ -89,84 +90,100 @@
   <text x="899" y="488" text-anchor="middle" font-size="10.5" fill="#F87171">Critical bug / deploy blocker</text>
   <text x="899" y="504" text-anchor="middle" font-size="10.5" fill="#F87171">stops the line</text>
 
-  <!-- ============ PHASE 4: QA + SHIP ============ -->
+  <!-- ============ PHASE 4: QA (prior to release) ============ -->
   <rect x="1104" y="240" width="330" height="344" rx="16" fill="#1E293B" stroke="#334155" filter="url(#sh)"/>
   <path d="M1104,284 V256 Q1104,240 1120,240 H1418 Q1434,240 1434,256 V284 Z" fill="url(#g4)"/>
   <text x="1269" y="261" text-anchor="middle" font-size="9" font-weight="700" fill="#FFFFFF" opacity="0.9" letter-spacing="2">PHASE 4</text>
-  <text x="1269" y="278" text-anchor="middle" font-size="14" font-weight="800" fill="#FFFFFF" letter-spacing="1">QA + SHIP</text>
-  <rect x="1119" y="292" width="300" height="54" rx="10" fill="#0F172A" stroke="#334155"/>
-  <rect x="1119" y="292" width="4" height="54" rx="2" fill="#8B5CF6"/>
-  <text x="1271" y="309" text-anchor="middle" font-size="11.5" font-weight="700" fill="#F8FAFC">MALFUNCTIONING EDDIE · QA</text>
-  <text x="1271" y="326" text-anchor="middle" font-size="10.5" fill="#94A3B8">Verifies every reported feature →</text>
-  <text x="1271" y="340" text-anchor="middle" font-size="10.5" fill="#94A3B8">issues the go / no-go verdict</text>
-  <line x1="1252" y1="346" x2="1252" y2="360" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
-  <text x="1270" y="357" font-size="9" font-weight="800" fill="#10B981">GO</text>
-  <rect x="1119" y="364" width="300" height="76" rx="10" fill="#052E26" stroke="#34D399" stroke-width="2" filter="url(#shs)"/>
-  <rect x="1119" y="364" width="4" height="76" rx="2" fill="#10B981"/>
-  <rect x="1341" y="370" width="72" height="16" rx="8" fill="#065F46"/>
-  <text x="1377" y="381.5" text-anchor="middle" font-size="8.5" font-weight="800" fill="#D1FAE5">NEW MEMBER</text>
-  <text x="1265" y="386" text-anchor="middle" font-size="11.5" font-weight="800" fill="#6EE7B7">FRY · UAT</text>
-  <text x="1269" y="403" text-anchor="middle" font-size="10.5" fill="#94A3B8">Simulates standard + edge-case users,</text>
-  <text x="1269" y="417" text-anchor="middle" font-size="10.5" fill="#94A3B8">end-to-end user journeys,</text>
-  <text x="1269" y="431" text-anchor="middle" font-size="10.5" fill="#94A3B8">per-scenario pass/fail verdicts</text>
-  <line x1="1252" y1="440" x2="1252" y2="454" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
-  <text x="1272" y="451" font-size="9" font-weight="800" fill="#14B8A6">UAT PASS</text>
-  <rect x="1119" y="458" width="300" height="54" rx="10" fill="#0F172A" stroke="#334155"/>
-  <rect x="1119" y="458" width="4" height="54" rx="2" fill="#8B5CF6"/>
-  <text x="1271" y="475" text-anchor="middle" font-size="11.5" font-weight="700" fill="#F8FAFC">FLEXO · DEVOPS</text>
-  <text x="1271" y="492" text-anchor="middle" font-size="10.5" fill="#94A3B8">Reproducible build, CI/CD,</text>
-  <text x="1271" y="506" text-anchor="middle" font-size="10.5" fill="#94A3B8">portable deploy + rollback plan</text>
-  <rect x="1119" y="522" width="300" height="44" rx="10" fill="#2E1065" stroke="#7C3AED"/>
-  <text x="1269" y="539" text-anchor="middle" font-size="11" font-weight="700" fill="#DDD6FE">RELEASE PACKAGE</text>
-  <text x="1269" y="555" text-anchor="middle" font-size="9.5" fill="#C4B5FD">Dry-run report · what ships · where · rollback</text>
+  <text x="1269" y="278" text-anchor="middle" font-size="14" font-weight="800" fill="#FFFFFF" letter-spacing="1">QA</text>
+  <rect x="1119" y="296" width="300" height="68" rx="10" fill="#0F172A" stroke="#334155"/>
+  <rect x="1119" y="296" width="4" height="68" rx="2" fill="#8B5CF6"/>
+  <text x="1271" y="315" text-anchor="middle" font-size="11.5" font-weight="700" fill="#F8FAFC">MALFUNCTIONING EDDIE · QA</text>
+  <text x="1271" y="332" text-anchor="middle" font-size="10.5" fill="#94A3B8">Verifies every reported feature,</text>
+  <text x="1271" y="346" text-anchor="middle" font-size="10.5" fill="#94A3B8">issues the go / no-go verdict</text>
+  <line x1="1252" y1="366" x2="1252" y2="380" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
+  <text x="1270" y="378" font-size="9" font-weight="800" fill="#10B981">GO</text>
+  <rect x="1119" y="384" width="300" height="76" rx="10" fill="#052E26" stroke="#34D399" stroke-width="2" filter="url(#shs)"/>
+  <rect x="1119" y="384" width="4" height="76" rx="2" fill="#10B981"/>
+  <rect x="1341" y="390" width="72" height="16" rx="8" fill="#065F46"/>
+  <text x="1377" y="401.5" text-anchor="middle" font-size="8.5" font-weight="800" fill="#D1FAE5">NEW MEMBER</text>
+  <text x="1265" y="406" text-anchor="middle" font-size="11.5" font-weight="800" fill="#6EE7B7">FRY · UAT</text>
+  <text x="1269" y="423" text-anchor="middle" font-size="10.5" fill="#94A3B8">Simulates standard + edge-case users,</text>
+  <text x="1269" y="437" text-anchor="middle" font-size="10.5" fill="#94A3B8">end-to-end user journeys,</text>
+  <text x="1269" y="451" text-anchor="middle" font-size="10.5" fill="#94A3B8">per-scenario pass/fail verdicts</text>
+  <rect x="1119" y="472" width="300" height="44" rx="10" fill="#2E1065" stroke="#7C3AED"/>
+  <text x="1269" y="498" text-anchor="middle" font-size="10" font-weight="600" fill="#C4B5FD">Both clear quality before release begins</text>
+
+  <!-- ============ PHASE 5: RELEASE ============ -->
+  <rect x="1464" y="240" width="330" height="344" rx="16" fill="#1E293B" stroke="#334155" filter="url(#sh)"/>
+  <path d="M1464,284 V256 Q1464,240 1480,240 H1778 Q1794,240 1794,256 V284 Z" fill="url(#g6)"/>
+  <text x="1629" y="261" text-anchor="middle" font-size="9" font-weight="700" fill="#FFFFFF" opacity="0.9" letter-spacing="2">PHASE 5</text>
+  <text x="1629" y="278" text-anchor="middle" font-size="14" font-weight="800" fill="#FFFFFF" letter-spacing="1">RELEASE</text>
+  <rect x="1479" y="296" width="300" height="68" rx="10" fill="#0F172A" stroke="#334155"/>
+  <rect x="1479" y="296" width="4" height="68" rx="2" fill="#6366F1"/>
+  <text x="1631" y="315" text-anchor="middle" font-size="11.5" font-weight="700" fill="#F8FAFC">FLEXO · DEVOPS</text>
+  <text x="1631" y="332" text-anchor="middle" font-size="10.5" fill="#94A3B8">Reproducible build, CI/CD,</text>
+  <text x="1631" y="346" text-anchor="middle" font-size="10.5" fill="#94A3B8">portable deploy + rollback plan</text>
+  <line x1="1612" y1="366" x2="1612" y2="380" stroke="#64748B" stroke-width="2" marker-end="url(#arr)"/>
+  <rect x="1479" y="384" width="300" height="68" rx="10" fill="#0F172A" stroke="#334155"/>
+  <rect x="1479" y="384" width="4" height="68" rx="2" fill="#6366F1"/>
+  <text x="1631" y="403" text-anchor="middle" font-size="11.5" font-weight="700" fill="#F8FAFC">RELEASE PACKAGE</text>
+  <text x="1631" y="420" text-anchor="middle" font-size="10.5" fill="#94A3B8">Dry-run report · what ships,</text>
+  <text x="1631" y="434" text-anchor="middle" font-size="10.5" fill="#94A3B8">where · rollback</text>
+  <rect x="1479" y="472" width="300" height="44" rx="10" fill="#1E1B4B" stroke="#6366F1"/>
+  <text x="1629" y="498" text-anchor="middle" font-size="10" font-weight="600" fill="#A5B4FC">Release awaits the Final Gate</text>
 
   <!-- Phase-to-phase arrows -->
   <line x1="356" y1="400" x2="380" y2="400" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
   <line x1="716" y1="392" x2="740" y2="392" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
-  <line x1="1074" y1="412" x2="1050" y2="412" stroke="#64748B" stroke-width="2.5" marker-end="url(#arrg)"/>
+  <line x1="744" y1="412" x2="718" y2="412" stroke="#64748B" stroke-width="2.5" marker-end="url(#arrg)"/>
   <rect x="690" y="418" width="80" height="20" rx="10" fill="#1E293B" stroke="#334155" filter="url(#shs)"/>
   <text x="730" y="431.5" text-anchor="middle" font-size="9" font-weight="700" fill="#94A3B8">fix loop</text>
   <line x1="1076" y1="392" x2="1100" y2="392" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <line x1="1104" y1="412" x2="1078" y2="412" stroke="#64748B" stroke-width="2.5" marker-end="url(#arrg)"/>
   <rect x="1043" y="418" width="92" height="20" rx="10" fill="#1E293B" stroke="#334155" filter="url(#shs)"/>
   <text x="1089" y="431.5" text-anchor="middle" font-size="9" font-weight="700" fill="#94A3B8">go / no-go</text>
+  <line x1="1436" y1="392" x2="1460" y2="392" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <rect x="1390" y="418" width="84" height="20" rx="10" fill="#1E293B" stroke="#334155" filter="url(#shs)"/>
+  <text x="1432" y="431.5" text-anchor="middle" font-size="9" font-weight="700" fill="#94A3B8">UAT pass</text>
 
   <!-- Final Gate -->
-  <polygon points="1535,330 1446,392 1535,454 1624,392" fill="url(#ggate)" stroke="#334155" filter="url(#shs)"/>
-  <text x="1535" y="389" text-anchor="middle" font-size="12.5" font-weight="800" fill="#78350F">FINAL GATE</text>
-  <text x="1535" y="407" text-anchor="middle" font-size="9.5" font-weight="600" fill="#92400E">Lem B.'s sign-off</text>
-  <line x1="1434" y1="392" x2="1442" y2="392" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <polygon points="1955,326 1855,392 1955,458 2055,392" fill="url(#ggate)" stroke="#334155" filter="url(#shs)"/>
+  <text x="1955" y="389" text-anchor="middle" font-size="12.5" font-weight="800" fill="#78350F">FINAL GATE</text>
+  <text x="1955" y="407" text-anchor="middle" font-size="9.5" font-weight="600" fill="#92400E">Lem B.'s sign-off</text>
+  <line x1="1794" y1="392" x2="1851" y2="392" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
 
   <!-- Published -->
-  <rect x="1447" y="498" width="176" height="44" rx="22" fill="url(#gpub)" filter="url(#shs)"/>
-  <text x="1535" y="525" text-anchor="middle" font-size="11.5" font-weight="800" fill="#FFFFFF">PUBLISHED / DEPLOYED</text>
-  <line x1="1535" y1="454" x2="1535" y2="494" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <rect x="1848" y="498" width="214" height="52" rx="18" fill="url(#gpub)" filter="url(#shs)"/>
+  <text x="1955" y="521" text-anchor="middle" font-size="11" font-weight="800" fill="#FFFFFF">PUBLISHED / DEPLOYED</text>
+  <text x="1955" y="538" text-anchor="middle" font-size="9" font-weight="600" fill="#D1FAE5">repo pushed to GitHub</text>
+  <line x1="1955" y1="458" x2="1955" y2="494" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
 
-  <!-- ============ PHASE 5: DEBRIEF ============ -->
-  <rect x="430" y="610" width="740" height="170" rx="16" fill="#1E293B" stroke="#334155" filter="url(#sh)"/>
-  <path d="M430,654 V626 Q430,610 446,610 H1154 Q1170,610 1170,626 V654 Z" fill="url(#g5)"/>
-  <text x="800" y="628" text-anchor="middle" font-size="9" font-weight="700" fill="#FFFFFF" opacity="0.9" letter-spacing="2">PHASE 5</text>
-  <text x="800" y="646" text-anchor="middle" font-size="14" font-weight="800" fill="#FFFFFF" letter-spacing="1">POST-DEPLOYMENT DEBRIEF · CONVENED BY BENDER</text>
-  <circle cx="482" cy="688" r="9" fill="#14B8A6"/>
-  <text x="482" y="691.5" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✓</text>
-  <text x="499" y="692" font-size="11.5" fill="#CBD5E1">End-to-end mission review</text>
-  <circle cx="812" cy="688" r="9" fill="#14B8A6"/>
-  <text x="812" y="691.5" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✓</text>
-  <text x="829" y="692" font-size="11.5" fill="#CBD5E1">Issues found and how they were solved</text>
-  <circle cx="482" cy="724" r="9" fill="#14B8A6"/>
-  <text x="482" y="727.5" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✓</text>
-  <text x="499" y="728" font-size="11.5" fill="#CBD5E1">Total cost to deploy the app</text>
-  <circle cx="812" cy="724" r="9" fill="#14B8A6"/>
-  <text x="812" y="727.5" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✓</text>
-  <text x="829" y="728" font-size="11.5" fill="#CBD5E1">Recommendations for future features and improvements</text>
-  <text x="800" y="758" text-anchor="middle" font-size="10" font-style="italic" fill="#94A3B8">Debrief filed durably · lessons feed the challenge log for future missions</text>
-  <polyline points="1535,542 1535,584 1176,606" fill="none" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
+  <!-- ============ PHASE 6: DEBRIEF ============ -->
+  <rect x="680" y="610" width="740" height="170" rx="16" fill="#1E293B" stroke="#334155" filter="url(#sh)"/>
+  <path d="M680,654 V626 Q680,610 696,610 H1004 Q1020,610 1020,626 V654 Z" fill="url(#g5)"/>
+  <text x="1050" y="628" text-anchor="middle" font-size="9" font-weight="700" fill="#FFFFFF" opacity="0.9" letter-spacing="2">PHASE 6</text>
+  <text x="1050" y="646" text-anchor="middle" font-size="14" font-weight="800" fill="#FFFFFF" letter-spacing="1">POST-DEPLOYMENT DEBRIEF · CONVENED BY BENDER</text>
+  <circle cx="732" cy="688" r="9" fill="#14B8A6"/>
+  <text x="732" y="691.5" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✓</text>
+  <text x="749" y="692" font-size="11.5" fill="#CBD5E1">End-to-end mission review</text>
+  <circle cx="1074" cy="688" r="9" fill="#14B8A6"/>
+  <text x="1074" y="691.5" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✓</text>
+  <text x="1091" y="692" font-size="11.5" fill="#CBD5E1">Issues found and how they were solved</text>
+  <circle cx="732" cy="724" r="9" fill="#14B8A6"/>
+  <text x="732" y="727.5" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✓</text>
+  <text x="749" y="728" font-size="11.5" fill="#CBD5E1">Total cost to deploy the app</text>
+  <circle cx="1074" cy="724" r="9" fill="#14B8A6"/>
+  <text x="1074" y="727.5" text-anchor="middle" font-size="9" font-weight="800" fill="#FFFFFF">✓</text>
+  <text x="1091" y="728" font-size="11.5" fill="#CBD5E1">Recommendations for future features and improvements</text>
+  <text x="1050" y="758" text-anchor="middle" font-size="10" font-style="italic" fill="#94A3B8">Runs after the repo is pushed to GitHub · lessons feed the challenge log for future missions</text>
+  <polyline points="1955,550 1955,584 1424,606" fill="none" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
 
   <!-- Feedback loop -->
-  <path d="M 430,700 C 220,682 90,420 583,206" fill="none" stroke="#64748B" stroke-width="2" stroke-dasharray="6,6" marker-end="url(#arrg)"/>
-  <text x="150" y="552" text-anchor="middle" font-size="9.5" font-weight="600" fill="#94A3B8">lessons feed</text>
-  <text x="150" y="566" text-anchor="middle" font-size="9.5" font-weight="600" fill="#94A3B8">future missions</text>
+  <path d="M 680,700 C 300,682 90,420 820,206" fill="none" stroke="#64748B" stroke-width="2" stroke-dasharray="6,6" marker-end="url(#arrg)"/>
+  <text x="200" y="556" text-anchor="middle" font-size="9.5" font-weight="600" fill="#94A3B8">lessons feed</text>
+  <text x="200" y="570" text-anchor="middle" font-size="9.5" font-weight="600" fill="#94A3B8">future missions</text>
 
   <!-- Footer -->
-  <rect x="290" y="820" width="1010" height="38" rx="19" fill="#1E293B" stroke="#334155"/>
-  <text x="795" y="844" text-anchor="middle" font-size="10.5" fill="#94A3B8">Standing rules: Lem B. involved throughout · a 'what was built and why' walkthrough every mission · nothing ships without Lem B.'s explicit sign-off</text>
+  <rect x="545" y="820" width="1010" height="38" rx="19" fill="#1E293B" stroke="#334155"/>
+  <text x="1050" y="844" text-anchor="middle" font-size="10.5" fill="#94A3B8">Standing rules: Lem B. involved throughout · a 'what was built and why' walkthrough every mission · nothing ships without Lem B.'s explicit sign-off</text>
 </svg>
