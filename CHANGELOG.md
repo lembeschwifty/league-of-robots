@@ -1,0 +1,120 @@
+# Changelog
+
+All notable changes to the League of Robots agent harness are documented
+here. This file is a standing deliverable: **every future version push
+must add an entry to the Unreleased section** (League standing rule,
+adopted 2026-11-27) — a change that is not in the changelog is not
+properly shipped.
+
+Format based on [Keep a Changelog](https://keepachangelog.com/);
+versioning follows [Semantic Versioning](https://semver.org/).
+Dates are YYYY-MM-DD.
+
+## [Unreleased]
+
+<!-- New entries go here. Move them under a version heading when a version
+     ships, and summarize them in docs/architecture.md if they are a
+     significant design decision (new ADR). -->
+
+## [0.3.0] - 2026-11-27
+
+Cost controls, from the first post-deployment debrief's ranked backlog
+(ADR-008). Until this version, mission cost could only be estimated.
+
+### Added
+- **Metered token usage (R1):** every stage output carries a `usage`
+  block (`input_tokens`, `output_tokens`, `model`; the mock adapter
+  reports zeros so the shape is uniform across dry and live runs);
+  `stages.json` ends with a summed `cost` block; the CLI prints
+  `cost: N LLM calls, X input tokens, Y output tokens` after every run.
+- **Lite profile (R7):** `"profile": "lite"` runs a 7-stage bench for
+  small missions — review absorbs the security checklist, QA absorbs
+  UAT and release checks — with every quality verdict still gating
+  before the human sign-off. New example: `examples/missions/lite-mission.json`.
+- **Per-stage model tiering (R3):** a stage (or the whole mission) may
+  set `"model"`, passed to the mistral adapter; `MISTRAL_MODEL` is the
+  fallback.
+- **Context trimming (R4):** only the most recent stage output travels
+  verbatim; earlier stages travel as summary entries under the
+  mission's `context_budget` (default 4000 chars), bounding input
+  tokens on long pipelines.
+- **Resume (R5):** `--resume` reuses stages that already passed their
+  gate in the same run folder and replays only from the first
+  unfinished stage. Resumed stages are marked `resumed` and excluded
+  from the new-LLM-call count. The human gate always re-asks.
+- 16 new tests in `tests/test_cost_controls.py` (41 total).
+
+### Changed
+- The debrief stage task now points at the metered `cost` block so
+  debriefs report cost from data, not estimates.
+- README gained a Cost controls section; the test table and
+  defaults table cover the new settings.
+
+### Process rules adopted with this version (not code)
+- Run every mission mock-first before any live run (R2).
+- Batch repository operations: single-commit pushes, verification by
+  commit SHA plus targeted spot-checks instead of full byte read-backs
+  (R6).
+- Keep the zero-infra posture; free-tier CI only unless a mission
+  requires more (R8).
+
+## [0.2.0] - 2026-11-27
+
+UAT, debrief and the six-phase flow.
+
+### Added
+- **UAT stage (Fry, ADR-007):** `uat` gate between QA and release prep,
+  `require_verdict` GO, bounces to the implementer; walks standard-user
+  and edge-case journeys end to end.
+- **Debrief stage (ADR-007):** post-sign-off, always-pass; records the
+  end-to-end mission review, issues found and solved, total cost to
+  deploy, and recommendations.
+- `docs/phases.md` and light/dark phase-picture SVGs; README phase
+  diagram updated.
+
+### Changed
+- Docs renumbered to the six-phase flow: QA (Eddie then Fry) completes
+  before any release work; release runs through the final gate to
+  "repo pushed to GitHub"; the debrief runs after the repo push.
+- Dark phase-picture SVG: two invisible-text bugs (dark title on dark
+  background, light pill text on light pill) found by read-back and
+  fixed.
+- De-personalization: every remaining mention of the owner's name
+  replaced with generic "mission owner" wording (graphics, session
+  logs, tests).
+- 25 tests (up from 20).
+
+## [0.1.1] - 2026-11-26
+
+### Changed
+- The final-gate role is the generic `owner` ("Mission Owner") instead
+  of any person's name (ADR-005); default pipeline, example spec,
+  prompts and standing orders updated, plus a regression test pinning
+  the generic role.
+
+## [0.1.0] - 2026-11-26
+
+Initial release.
+
+### Added
+- Zero-dependency Python CLI running mission specs (JSON) through the
+  orchestrated pipeline with quality gates: architect → implementer →
+  test → review → security → QA → release-prep → final gate
+  (reorderable and skippable per mission, ADR-001).
+- Declarative gate types: `always`, `require_flag`, `require_verdict`,
+  `human`; failed gates bounce back to a named stage up to
+  `max_iterations`, then block.
+- Adapters: deterministic `mock` (with `simulate_failures` for
+  rehearsal) and paced `mistral` with exponential backoff on 429/5xx
+  and socket timeouts, and reasoning-model content normalization
+  (ADR-003, ADR-004).
+- On-disk paper trail per run: `stages.json`, `decisions.md` (ADRs),
+  `challenges.md` (ADR-002).
+- CLI: `run`, `validate`; `--adapter` override via temp file (never
+  writes next to the mission spec); closed stdin at the human gate
+  blocks with a clear message instead of a traceback.
+- `tools/make_git_repo.py`: hand-built git object store for
+  environments without the git binary (ADR-006).
+- 20 tests; design decisions ADR-001..ADR-006 in
+  `docs/architecture.md`; founding session record in
+  `docs/session-log-2026-11-26.md`.
