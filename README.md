@@ -78,8 +78,8 @@ something broken.
 
 ## Trying it yourself
 
-You need Python 3 on your computer. That is the only requirement; there is
-nothing to install.
+You need Python 3.10 or newer on your computer. That is the only requirement;
+there is nothing to install.
 
 Open a terminal in this folder:
 
@@ -90,7 +90,7 @@ python -m league_harness.cli run examples/missions/example-mission.json
 # Check that a mission file is valid before running it
 python -m league_harness.cli validate examples/missions/example-mission.json
 
-# Run the automated tests (20 of them)
+# Run the automated tests (21 of them)
 python -m unittest discover -s tests
 ```
 
@@ -123,6 +123,16 @@ Every run writes a folder you can open and read:
 - `stages.json` - what every step said and did, including retries
 - `decisions.md` - the important choices made, with reasons
 - `challenges.md` - where team members questioned each other's decisions
+
+A run folder is named after the mission (so a mission called `my-mission`
+writes to `runs/my-mission/` by default, or wherever `--out` points):
+
+```text
+runs/my-mission/
+  stages.json      every stage output, with attempts and gate results
+  decisions.md     ADR-style entries: context, options, decision, consequences
+  challenges.md    peer-review rounds: question, answer, outcome
+```
 
 ## Connecting real AI (optional)
 
@@ -207,6 +217,103 @@ challenges record peer-review rounds (question, answer, outcome).
   (thinking/text parts) are normalized to plain text, discarding thinking
   blocks so gates judge the answer, not the scratchpad.
 
+**Honest limits:**
+
+- The mock adapter exercises the pipeline, gates and paper trail, but its
+  stage outputs are placeholders: it does not design, build or judge
+  anything. Real work needs the mistral adapter.
+- If the adapter itself fails (bad key, network down after retries), the
+  stage is not crashed: the output is recorded as a NO-GO with the error as
+  a finding, so gates bounce or block on real information.
+
+## Adding a role
+
+The role registry is a plain dict in `league_harness/agents.py`. To add a
+specialist, add an entry with a name and system prompt; standing orders are
+appended automatically:
+
+```python
+ROLES["data-scientist"] = {
+    "name": "Hedonism Bot",
+    "prompt": "You are the League's data analyst. Frame everything as an "
+              "experiment. Report metrics with confidence, not vibes.",
+}
+```
+
+The role is immediately usable as any stage's `"role"` in a mission spec;
+unknown roles are rejected up front by mission validation, so a typo fails
+fast instead of silently doing nothing.
+
+## Default pipeline (what runs when you omit `stages`)
+
+| # | Stage | Role | Gate | Bounces to |
+|---|---|---|---|---|
+| 1 | architect | architect | none | - |
+| 2 | implementer | implementer | `always` | - |
+| 3 | test | tester | `require_flag` (`tests_passed`) | implementer |
+| 4 | review | reviewer | `require_verdict` (`GO`) | implementer |
+| 5 | security | security | `require_verdict` (`GO`) | implementer |
+| 6 | qa | qa | `require_verdict` (`GO`) | architect |
+| 7 | release-prep | devops | none | - |
+| 8 | final-gate | owner | `human` (your typed `APPROVE`) | - |
+
+Default settings when the mission spec does not say otherwise:
+
+| Setting | Default | Notes |
+|---|---|---|
+| `max_iterations` | 3 | retry budget per stage before the mission blocks |
+| `adapter` | `mock` | offline, deterministic; `mistral` for real AI |
+| `MISTRAL_MODEL` | `mistral-large-latest` | only used by the mistral adapter |
+| API pacing | 1 request / second minimum | 429/5xx and socket timeouts retried with backoff |
+
+## Standing orders (built into every role)
+
+Every role's system prompt embeds these non-negotiable rules, so any adapter
+inherits them:
+
+- Quality over speed: no cutting corners, no skipped verification, no
+  deferred known issues.
+- No cutting corners: do it the proper way; if that is genuinely impossible,
+  say so and get the owner's approval for any workaround, never a hidden one.
+- Best over fastest: "fast but worse" requires the mission owner's explicit
+  approval.
+- Decision scrutiny: significant decisions state rationale and withstand
+  peer challenge; authority ("because I decided") is not an answer.
+- Nothing is published, deployed, or released without the mission owner's
+  explicit final sign-off.
+
+## Decision record (ADRs)
+
+The short version; full context, options and consequences in
+`docs/architecture.md`:
+
+| ADR | Decision |
+|---|---|
+| ADR-001 | Gates are declarative in the mission spec; stages are pluggable, the orchestrator never changes per mission |
+| ADR-002 | JSON specs, stdlib only, run state as plain files on disk (no database, no installs) |
+| ADR-003 | The Mistral adapter paces requests (1s minimum) and retries 429/5xx with exponential backoff |
+| ADR-004 | Lenient output parsing: strip code fences, normalize content lists, salvage with findings instead of crashing |
+| ADR-005 | The final-gate role is the generic `owner`, never a named person |
+| ADR-006 | `tools/make_git_repo.py` hand-builds a valid `.git` object store where the git binary is unavailable |
+
+## Test suite
+
+Run everything with `python -m unittest discover -s tests` (21 tests, all
+passing against v0.1.1 plus the EOF regression test):
+
+| File | Tests | What it verifies |
+|---|---|---|
+| `tests/test_gates.py` | 8 | each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent `bounce_to`) are rejected |
+| `tests/test_pipeline.py` | 12 | clean runs complete; state files are written; gate failures bounce back and recover; persistent failures block at `max_iterations`; human gate blocks without sign-off and passes with it; mission specs are validated (duplicate stages, path traversal in names); `--adapter` never writes files next to the spec; the default pipeline ends in a human gate with the generic `owner` role |
+| `tests/test_cli_eof.py` | 1 | regression: closed stdin at the human gate blocks with exit code 1 and a clear message, no traceback (found in a live run) |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | mission complete (every gate passed, including your sign-off) |
+| 1 | mission blocked: a gate failed without a bounce target, `max_iterations` was exceeded, or sign-off was not given |
+
 ## Architecture and history
 
 - `docs/architecture.md` - component layout and the six ADRs
@@ -223,5 +330,6 @@ approval.
 ---
 
 *Documentation owner: Robot 1-X, League of Robots. Last verified against
-v0.1.1 (20/20 tests passing, mock and mistral adapters both live-tested).
-Feedback: open an issue in this repository.*
+v0.1.1 plus the EOF regression test (21/21 tests passing, mock and mistral
+adapters both live-tested; test table, ADR list and default rules verified
+against the source on 2026-11-27). Feedback: open an issue in this repository.*
