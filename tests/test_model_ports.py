@@ -82,6 +82,10 @@ class EnvFixture(unittest.TestCase):
 
     def setUp(self):
         self.saved = {v: os.environ.pop(v, None) for v in self.VARS}
+        # These wire tests pin the NON-streaming transport (the code path
+        # LEAGUE_STREAM=0 selects); streaming has its own tests in
+        # tests/test_memory_speed.py (ADR-011).
+        os.environ["LEAGUE_STREAM"] = "0"
 
     def tearDown(self):
         for v, val in self.saved.items():
@@ -89,6 +93,7 @@ class EnvFixture(unittest.TestCase):
                 os.environ.pop(v, None)
             else:
                 os.environ[v] = val
+        os.environ.pop("LEAGUE_STREAM", None)
 
 
 def ok_json(summary="ok", verdict="GO"):

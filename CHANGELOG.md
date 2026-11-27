@@ -16,7 +16,24 @@ Dates are YYYY-MM-DD.
      ships, and summarize them in docs/architecture.md if they are a
      significant design decision (new ADR). -->
 
+## [0.5.0] - 2026-11-27
+
 ### Added
+- **Memory and latency work (ADR-011)**: streaming transports (on by
+  default; `LEAGUE_STREAM=0` opts out) for every live port — SSE for the
+  OpenAI-compatible, Anthropic and Gemini wire formats, NDJSON for Ollama's
+  native API — with a hard output cap (`LEAGUE_MAX_OUTPUT_CHARS`, default
+  100000); a 2s local pre-flight probe so a dead local endpoint fails in
+  seconds with a clear message; curated stage context (recent output minus
+  paper-trail fields, strings clamped, lists capped, compact JSON
+  serialization instead of `indent=2` plus a blind slice); a shorter output
+  contract for verdict-only roles; an incremental `stages.jsonl` paper
+  trail (O(1) appends; pretty `stages.json` still written at finalize,
+  resume falls back to the jsonl); and declarative `parallel_group` stage
+  groups — the default pipeline now runs `review` and `security`
+  concurrently as one `audit` group with merged gates and a shared bounce
+  target (validated up front: no human gates in a group, no singletons, no
+  divergent bounce targets).
 - **ModelPort seam + adapter registry (ADR-010, cross-platform Phase 1):**
   the adapter layer split into a provider-agnostic transport seam and a
   shared stage adapter. 11 named adapters: `mock`, `mistral`, `anthropic`,

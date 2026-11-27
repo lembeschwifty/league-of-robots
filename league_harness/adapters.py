@@ -19,13 +19,15 @@ contain fields like `summary`, `verdict`, `passed`, plus a `decisions` list
 
 import json
 import os
+import threading
 from typing import Any
 
 from .model_ports import (ADAPTER_REGISTRY, AdapterError, ModelPort,
                           build_port, extract_text)
 
-__all__ = ["AdapterError", "OUTPUT_CONTRACT", "DEFAULT_MOCK_SUMMARY",
-           "MockAdapter", "StageAdapter", "MistralAdapter", "build_adapter"]
+__all__ = ["AdapterError", "OUTPUT_CONTRACT", "OUTPUT_CONTRACT_VERDICT",
+           "DEFAULT_MOCK_SUMMARY", "MockAdapter", "StageAdapter",
+           "MistralAdapter", "build_adapter"]
 
 
 OUTPUT_CONTRACT = """\
@@ -39,6 +41,23 @@ Respond with ONLY a JSON object with these keys:
 - "challenges": list of {"challenger", "challenged", "question", "answer", "outcome"}
 - "artifacts": list of strings, files or deliverables produced
 """
+
+# Compact contract for verdict-only roles (ADR-011): reviewer, security,
+# qa, uat and tester stages produce a verdict plus the findings a bounce
+# needs; decisions/challenges/artifacts are optional and may be omitted.
+# The parser defaults every missing key, so a leaner answer is still valid.
+OUTPUT_CONTRACT_VERDICT = """\
+Respond with ONLY a JSON object with these keys:
+- "summary": string, what this stage found (2-4 sentences)
+- "verdict": one of "GO" or "NO-GO"
+- "passed": boolean, whether this stage's own checks passed
+- "tests_passed": boolean, only for test stages
+- "findings": list of strings, concrete findings or required fixes
+Optionally include "decisions", "challenges" and "artifacts" lists when they
+genuinely apply; omit them otherwise. Be concise.
+"""
+
+VERDICT_ROLES = frozenset({"reviewer", "security", "qa", "uat", "tester"})
 
 DEFAULT_MOCK_SUMMARY = {
     "architect": "Requirements clarified, design produced, acceptance criteria defined.",
@@ -68,13 +87,16 @@ class MockAdapter:
         self.simulate_failures = {f["stage"]: int(f.get("times", 1))
                                   for f in (simulate_failures or [])}
         self.run_counts: dict[str, int] = {}
+        self._lock = threading.Lock()  # safe under parallel groups (ADR-011)
 
     def run_stage(self, role: str, system_prompt: str, task: str,
                   context: dict[str, Any], stage: str,
                   model: str | None = None) -> dict[str, Any]:
-        self.run_counts[stage] = self.run_counts.get(stage, 0) + 1
+        with self._lock:
+            self.run_counts[stage] = self.run_counts.get(stage, 0) + 1
+            count = self.run_counts[stage]
         failing = (stage in self.simulate_failures
-                   and self.run_counts[stage] <= self.simulate_failures[stage])
+                   and count <= self.simulate_failures[stage])
         output = {
             "role": role,
             "stage": stage,
@@ -82,7 +104,7 @@ class MockAdapter:
             "verdict": "NO-GO" if failing else "GO",
             "passed": not failing,
             "tests_passed": not failing,
-            "findings": [f"Simulated failure #{self.run_counts[stage]} injected by mission spec."] if failing else [],
+            "findings": [f"Simulated failure #{count} injected by mission spec."] if failing else [],
             "decisions": [],
             "challenges": [],
             "artifacts": [],
@@ -113,11 +135,18 @@ class StageAdapter:
     def run_stage(self, role: str, system_prompt: str, task: str,
                   context: dict[str, Any], stage: str,
                   model: str | None = None) -> dict[str, Any]:
+        # Compact context (ADR-011): the orchestrator curates and budgets the
+        # context upstream; here we serialize compactly (no indent=2
+        # whitespace, no mid-JSON blind slice that could cut a string and
+        # suggest a broken structure to the model).
+        outputs_json = json.dumps(context.get("outputs", {}),
+                                  separators=(",", ":"), ensure_ascii=False)
+        contract = (OUTPUT_CONTRACT_VERDICT if role in VERDICT_ROLES
+                    else OUTPUT_CONTRACT)
         user_msg = (
             f"Mission: {context.get('mission', '(unnamed)')}\n"
-            f"Stage: {stage}\n\nPrevious stage outputs:\n"
-            f"{json.dumps(context.get('outputs', {}), indent=2)[:8000]}\n\n"
-            f"Task:\n{task}\n\n{OUTPUT_CONTRACT}"
+            f"Stage: {stage}\n\nPrevious stage outputs:\n{outputs_json}\n\n"
+            f"Task:\n{task}\n\n{contract}"
         )
         content, usage = self.port.complete(system_prompt, user_msg, model)
         output = self._parse(content, role, stage)

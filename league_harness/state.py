@@ -20,6 +20,12 @@ class MissionState:
         self.run_dir = run_dir
         os.makedirs(run_dir, exist_ok=True)
         self._stages_path = os.path.join(run_dir, "stages.json")
+        # Incremental paper trail (ADR-011): every stage appends one compact
+        # JSON line to stages.jsonl — O(1) per stage instead of rewriting the
+        # whole file (the old O(n^2) rewrite). stages.json is still written
+        # in full (pretty) at finalize and on load_previous_stages fallback,
+        # so nothing that reads it changes shape.
+        self._stagesl_path = os.path.join(run_dir, "stages.jsonl")
         self._decisions_path = os.path.join(run_dir, "decisions.md")
         self._challenges_path = os.path.join(run_dir, "challenges.md")
         self.meta = {
@@ -33,27 +39,38 @@ class MissionState:
             self._append(self._challenges_path, f"# Challenge log - {mission_name}\n")
 
     def load_previous_stages(self) -> dict[str, list[dict[str, Any]]]:
-        """Read a previous run's stages.json (resume support, ADR-008).
+        """Read a previous run's stage history (resume support, ADR-008).
 
-        Returns a mapping stage name -> list of recorded entries (each with
-        its output). Missing or corrupt files resume from scratch: resume
+        Prefers stages.json (written at finalize); falls back to the
+        incremental stages.jsonl (crash-safe: a run killed before finalize
+        still resumes). Missing or corrupt files resume from scratch: resume
         must never crash a mission, only fail to optimize it.
         """
-        try:
-            with open(self._stages_path, encoding="utf-8") as f:
-                meta = json.load(f)
-        except (OSError, json.JSONDecodeError):
-            return {}
+        entries: list[dict[str, Any]] = []
+        if os.path.exists(self._stages_path):
+            try:
+                with open(self._stages_path, encoding="utf-8") as f:
+                    entries = json.load(f).get("stages", [])
+            except (OSError, json.JSONDecodeError):
+                entries = []
+        if not entries and os.path.exists(self._stagesl_path):
+            try:
+                with open(self._stagesl_path, encoding="utf-8") as f:
+                    entries = [json.loads(line) for line in f if line.strip()]
+            except (OSError, json.JSONDecodeError):
+                entries = []
         grouped: dict[str, list[dict[str, Any]]] = {}
-        for entry in meta.get("stages", []):
+        for entry in entries:
             if isinstance(entry, dict) and entry.get("stage") and "output" in entry:
                 grouped.setdefault(entry["stage"], []).append(entry)
         return grouped
 
     def record_stage(self, entry: dict[str, Any]) -> None:
         self.meta["stages"].append(entry)
-        with open(self._stages_path, "w", encoding="utf-8") as f:
-            json.dump(self.meta, f, indent=2)
+        # O(1) durable append; the pretty stages.json is written at finalize.
+        with open(self._stagesl_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(entry, separators=(",", ":"),
+                               ensure_ascii=False) + "\n")
 
     def record_decision(self, adr_id: str, context: str, options: str,
                         decision: str, consequences: str) -> None:

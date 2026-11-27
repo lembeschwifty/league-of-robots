@@ -7,10 +7,16 @@ League roles without touching this code (ADR-001).
 v0.3 adds cost controls (ADR-008): profile presets, per-stage model tiering,
 trimmed stage context, resume from a prior run, and metered token usage
 recorded with every stage output.
+
+v0.5 adds memory and latency work (ADR-011): curated stage context (long
+strings clamped, decisions/challenges stay in the paper trail), and
+parallel groups — consecutive stages that judge the same work (review +
+security) run concurrently with their gates merged.
 """
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from .adapters import AdapterError, build_adapter
@@ -19,6 +25,11 @@ from .gates import evaluate_gate, GateError, validate_gates
 from .state import MissionState
 
 DEFAULT_CONTEXT_BUDGET = 4000
+
+# Context curation clamps (ADR-011): the context the model receives is
+# bounded field-by-field, never by slicing serialized JSON mid-string.
+CONTEXT_STRING_CLAMP = 4000     # max chars for any single string field
+CONTEXT_LIST_ITEMS = 10         # max list items carried in context
 
 # Prototype-first standing order (ADR-009): before any production code is
 # generated, the owner signs off on the mission's target interfaces and
@@ -65,8 +76,10 @@ DEFAULT_PIPELINE = [
     {"name": "test",       "role": "tester",
      "gate": {"type": "require_flag", "flag": "tests_passed", "bounce_to": "implementer"}},
     {"name": "review",     "role": "reviewer",
+     "parallel_group": "audit",
      "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "implementer"}},
     {"name": "security",   "role": "security",
+     "parallel_group": "audit",
      "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "implementer"}},
     {"name": "qa",         "role": "qa",
      "gate": {"type": "require_verdict", "verdict": "GO", "bounce_to": "architect"}},
@@ -171,7 +184,51 @@ def _validate_mission(mission: dict[str, Any]) -> None:
     for s in stages:
         if not s.get("name") or not s.get("role"):
             raise ValueError(f"Every stage needs a name and a role; got: {s}")
+    _validate_parallel_groups(stages)
     validate_gates(stages)
+
+
+def _validate_parallel_groups(stages: list[dict[str, Any]]) -> None:
+    """Parallel groups (ADR-011): consecutive stages sharing
+    "parallel_group" run concurrently, so their config must be safe:
+    no human gates inside a group, and a shared bounce target so a merged
+    failure routes deterministically. Groups must be contiguous.
+    """
+    seen_groups: set[str] = set()
+    i = 0
+    while i < len(stages):
+        group_name = stages[i].get("parallel_group")
+        if not group_name:
+            i += 1
+            continue
+        if group_name in seen_groups:
+            raise ValueError(
+                f"parallel_group {group_name!r} appears in two separate "
+                "blocks; a group must be contiguous.")
+        seen_groups.add(group_name)
+        group: list[dict[str, Any]] = []
+        while i < len(stages) and stages[i].get("parallel_group") == group_name:
+            group.append(stages[i])
+            i += 1
+        if len(group) < 2:
+            raise ValueError(
+                f"parallel_group {group_name!r} has a single member; remove "
+                "the field or add a second concurrent stage.")
+        bounce_targets = set()
+        for s in group:
+            gate = s.get("gate")
+            if gate and gate.get("type") == "human":
+                raise ValueError(
+                    f"parallel_group {group_name!r} contains human gate "
+                    f"{s['name']!r}: sign-off cannot be merged or run "
+                    "concurrently.")
+            if gate and gate.get("bounce_to"):
+                bounce_targets.add(gate["bounce_to"])
+        if len(bounce_targets) > 1:
+            raise ValueError(
+                f"parallel_group {group_name!r} members bounce to different "
+                f"stages {sorted(bounce_targets)}; a merged failure needs one "
+                "deterministic target.")
 
 
 class Pipeline:
@@ -180,6 +237,11 @@ class Pipeline:
                  resume: bool = False):
         self.mission = mission
         self.stages = resolve_stages(mission)
+        # Validation runs here too (not only in load_mission) so a pipeline
+        # constructed directly from a dict gets the same fail-fast checks
+        # (found by testing parallel-group validation, ADR-011).
+        _validate_parallel_groups(self.stages)
+        validate_gates(self.stages)
         self.adapter = build_adapter(mission)
         self.max_iterations = int(mission.get("max_iterations", 3))
         self.context_budget = int(mission.get("context_budget", DEFAULT_CONTEXT_BUDGET))
@@ -219,7 +281,22 @@ class Pipeline:
 
     def run(self) -> dict[str, Any]:
         """Run the mission to completion, a blocking sign-off, or a bounce limit."""
-        for stage in self.stages:
+        i = 0
+        while i < len(self.stages):
+            stage = self.stages[i]
+            group = self._collect_group(i)
+            if len(group) > 1:
+                i += len(group)
+                # Skip a resumed group only when every member already passed.
+                if all(self.outputs.get(s["name"]) is not None
+                       and self._gate_already_passed(s) for s in group):
+                    continue
+                result = self._run_parallel_group(group)
+                if result["status"] != "passed":
+                    self.state.finalize(f"blocked:{result['stage']}")
+                    return result
+                continue
+            i += 1
             if stage["name"] in self.outputs and self._gate_already_passed(stage):
                 continue  # resumed stage: already passed, skip the adapter call
             result = self._run_stage_with_bounces(stage)
@@ -229,6 +306,64 @@ class Pipeline:
         self.state.finalize("complete")
         return {"status": "complete", "stage": None, "output": None}
 
+    def _collect_group(self, i: int) -> list[dict[str, Any]]:
+        """Consecutive stages sharing this stage's parallel_group, if any."""
+        name = self.stages[i].get("parallel_group")
+        if not name:
+            return [self.stages[i]]
+        group = []
+        while i < len(self.stages) and self.stages[i].get("parallel_group") == name:
+            group.append(self.stages[i])
+            i += 1
+        return group
+
+    def _run_parallel_group(self, group: list[dict[str, Any]]) -> dict[str, Any]:
+        """Run a parallel group concurrently (ADR-011): the reviewer and the
+        security auditor both judge the implementer's output, so they fire
+        at the same time (paced by the shared Pacer), record both outputs,
+        and their gates are merged — one failure feedback, one shared
+        bounce target, re-run as a group up to max_iterations.
+        """
+        attempts = 0
+        while True:
+            attempts += 1
+            if attempts > self.max_iterations:
+                return {"status": "blocked", "stage": group[0]["name"],
+                        "reason": f"max_iterations ({self.max_iterations}) exceeded at parallel group "
+                                  f"({', '.join(s['name'] for s in group)})"}
+            with ThreadPoolExecutor(max_workers=len(group)) as ex:
+                outs = list(ex.map(lambda s: self._run_stage(s, None), group))
+            for s, out in zip(group, outs):
+                self.outputs[s["name"]] = out
+                self.state.record_stage({
+                    "stage": s["name"], "role": s["role"],
+                    "attempt": attempts, "output": out,
+                })
+                self._record_paper_trail(out)
+            failures = []
+            for s, out in zip(group, outs):
+                passed, reason = evaluate_gate(s.get("gate"), out)
+                if not passed:
+                    failures.append((s, out, reason))
+            if not failures:
+                return {"status": "passed", "stage": group[-1]["name"],
+                        "output": outs[-1]}
+            bounce_to = (failures[0][0].get("gate") or {}).get("bounce_to")
+            if not bounce_to:
+                return {"status": "blocked", "stage": failures[0][0]["name"],
+                        "reason": f"gate failed: {failures[0][2]}"}
+            findings = [f for _, out, _ in failures for f in out.get("findings", [])]
+            feedback = (f"Parallel gates FAILED at "
+                        f"{', '.join(s['name'] for s, _, _ in failures)}: "
+                        + "; ".join(reason for _, _, reason in failures)
+                        + f". Merged findings: {findings}. "
+                        + f"Routing back to {bounce_to!r}.")
+            target = next(s for s in self.stages if s["name"] == bounce_to)
+            res = self._run_stage_with_bounces(target, feedback)
+            if res["status"] != "passed":
+                return res
+            # Re-run the whole group against the fixed output.
+
     def _gate_already_passed(self, stage: dict[str, Any]) -> bool:
         gate = stage.get("gate")
         if gate and gate.get("type") == "human":
@@ -236,9 +371,10 @@ class Pipeline:
         passed, _ = evaluate_gate(gate, self.outputs[stage["name"]])
         return passed
 
-    def _run_stage_with_bounces(self, stage: dict[str, Any]) -> dict[str, Any]:
+    def _run_stage_with_bounces(self, stage: dict[str, Any],
+                                initial_feedback: str | None = None) -> dict[str, Any]:
         attempts = 0
-        feedback = None
+        feedback = initial_feedback
         while True:
             attempts += 1
             if attempts > self.max_iterations:
@@ -309,10 +445,13 @@ class Pipeline:
                     "usage": {"input_tokens": 0, "output_tokens": 0, "model": "error"}}
 
     def _trimmed_context(self) -> dict[str, Any]:
-        """Context trimming (ADR-008): the most recent stage's output travels
-        in full; earlier stages travel as summaries, kept within the mission's
-        context_budget characters. Bounds input tokens on long pipelines
-        instead of shipping the whole history verbatim.
+        """Curated stage context (ADR-008 budget, ADR-011 curation): the most
+        recent stage's output travels verbatim minus the paper-trail fields
+        (decisions and challenges are already recorded in decisions.md /
+        challenges.md; usage is metering, not context); older stages travel
+        as summary entries within the mission's context_budget characters.
+        Every string is clamped and every list capped BEFORE serialization,
+        so the budget is real content, not whitespace or one runaway field.
         """
         outputs = self.outputs
         if not outputs:
@@ -322,16 +461,43 @@ class Pipeline:
         trimmed: dict[str, Any] = {}
         used = 0
         for name in names[:-1]:
-            summary = str(outputs[name].get("summary", ""))[:500]
+            out = outputs[name] or {}
+            summary = str(out.get("summary", ""))[:500]
             entry = {"summary": summary,
-                     "verdict": outputs[name].get("verdict", "")}
-            cost = len(json.dumps(entry))
+                     "verdict": out.get("verdict", "")}
+            cost = len(json.dumps(entry, separators=(",", ":")))
             if used + cost > self.context_budget:
                 break  # budget exhausted: older stages drop out first
             trimmed[name] = entry
             used += cost
-        trimmed[recent] = outputs[recent]  # latest output: verbatim
+        rec = dict(outputs[recent] or {})
+        rec.pop("decisions", None)
+        rec.pop("challenges", None)
+        rec.pop("usage", None)
+        trimmed[recent] = self._clamp_output(rec)
         return trimmed
+
+    @staticmethod
+    def _clamp_output(out: dict[str, Any]) -> dict[str, Any]:
+        """Clamp long strings and cap lists (ADR-011). Applied only to the
+        verbatim recent entry; the model needs its substance, not an unbounded
+        echo of a chatty prior stage.
+        """
+        clamped: dict[str, Any] = {}
+        for key, value in out.items():
+            if isinstance(value, str):
+                clamped[key] = value[:CONTEXT_STRING_CLAMP]
+            elif isinstance(value, list):
+                items = value[:CONTEXT_LIST_ITEMS]
+                clamped[key] = [v[:CONTEXT_STRING_CLAMP] if isinstance(v, str)
+                                else v for v in items]
+            elif isinstance(value, dict):
+                clamped[key] = {k: v[:CONTEXT_STRING_CLAMP]
+                                 if isinstance(v, str) else v
+                                 for k, v in value.items()}
+            else:
+                clamped[key] = value
+        return clamped
 
     def _record_paper_trail(self, output: dict[str, Any]) -> None:
         for d in output.get("decisions", []):

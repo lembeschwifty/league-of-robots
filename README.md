@@ -283,6 +283,17 @@ Reasoning-model content lists (thinking/text parts) are normalized to plain
 text for every OpenAI-style backend, discarding thinking blocks so gates
 judge the answer, not the scratchpad.
 
+**Streaming and latency controls (ADR-011):** every live port streams by
+default (`stream: true`), so long generations are observable and a hung
+backend is visible immediately instead of after a 240s timeout. Set
+`LEAGUE_STREAM=0` to use the non-streaming path. `LEAGUE_MAX_OUTPUT_CHARS`
+(default 100000) caps a single stage's generated text. Local endpoints get
+a 2s pre-flight probe before the first call: a dead local server fails in
+seconds with a clear message. Consecutive stages sharing a
+`"parallel_group"` run concurrently (the default pipeline runs `review`
+and `security` as one `audit` group), with their gates merged and one
+shared bounce target.
+
 Example: run a mission on a local Ollama model.
 
 ```bash
@@ -328,6 +339,10 @@ fast instead of silently doing nothing.
 | 6 | test | tester | `require_flag` (`tests_passed`) | implementer |
 | 7 | review | reviewer | `require_verdict` (`GO`) | implementer |
 | 8 | security | security | `require_verdict` (`GO`) | implementer |
+
+Stages 7 and 8 share `parallel_group: "audit"` and run **concurrently**
+(ADR-011): one round trip instead of two, gates merged, one shared bounce
+target. Everything else is sequential.
 | 9 | qa | qa | `require_verdict` (`GO`) | architect |
 | 10 | uat | uat (Fry) | `require_verdict` (`GO`) | implementer |
 | 11 | release-prep | devops | none | - |
@@ -427,8 +442,8 @@ spot-checks).
 
 ## Test suite
 
-Run everything with `python -m unittest discover -s tests` (41 tests, all
-passing against v0.3.0):
+Run everything with `python -m unittest discover -s tests` (91 tests, all
+passing):
 
 | File | Tests | What it verifies |
 |---|---|---|
@@ -436,6 +451,9 @@ passing against v0.3.0):
 | `tests/test_pipeline.py` | 16 | clean runs complete; state files are written; gate failures bounce back and recover; persistent failures block at `max_iterations`; human gate blocks without sign-off and passes with it; mission specs are validated (duplicate stages, path traversal in names); `--adapter` never writes files next to the spec; the default pipeline shape (UAT between QA and release prep, human gate before the debrief, debrief last); the UAT gate bounces to the implementer and recovers; Fry's role is registered; the debrief only runs after sign-off and is recorded; the default pipeline ends with the generic `owner` role at the human gate |
 | `tests/test_cli_eof.py` | 1 | regression: closed stdin at the human gate blocks with exit code 1 and a clear message, no traceback (found in a live run) |
 | `tests/test_cost_controls.py` | 16 | metering: every stage output carries `usage` and `stages.json` ends with a summed `cost` block; profiles: `lite` resolves and runs, unknown profiles and `stages`+`profile` together are rejected; context trimming: recent output verbatim, older stages summarized under the budget, tight budgets drop older stages; resume: passed stages are reused and don't count as new calls, fresh dirs start from scratch, the human gate always re-asks; model tiering: stage and mission `model` reach the adapter |
+| `tests/test_model_ports.py` | 22 | the 11-adapter registry, open-source/local designations, fail-fast config validation, every wire format's request shape/auth/usage against a local stub server, retry-on-429, content normalization, lenient JSON parsing, CLI adapter routing |
+| `tests/test_prototype_gates.py` | 13 | the interface-signoff and prototype-review gates: required `interfaces` field, rejection of bad specs, gate order, prompt `{interfaces}` filling |
+| `tests/test_memory_speed.py` | 15 | streaming (SSE and NDJSON) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental `stages.jsonl` with resume fallback |
 
 ## Exit codes
 

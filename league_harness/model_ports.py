@@ -24,10 +24,12 @@ from __future__ import annotations
 
 import json
 import os
+import socket
+import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Callable
 
 
 class AdapterError(Exception):
@@ -181,6 +183,30 @@ OPEN_SOURCE_LOCAL_ADAPTERS = tuple(
 REMOTE_TIMEOUT_SECONDS = 240
 LOCAL_TIMEOUT_SECONDS = 30  # a silent local endpoint fails fast, not in minutes
 
+PREFLIGHT_TIMEOUT_SECONDS = 2  # local pre-flight probe (ADR-011)
+
+
+def streaming_enabled() -> bool:
+    """Streaming (ADR-011): on by default; opt out with LEAGUE_STREAM=0.
+
+    Streaming makes long generations observable (progress, early failure
+    detection, a hard output cap) instead of a frozen 240s wait.
+    """
+    return os.environ.get("LEAGUE_STREAM", "1").strip().lower() not in ("0", "false", "no")
+
+
+def max_output_chars() -> int:
+    """Hard cap on a single stage's generated text (ADR-011).
+
+    Guards against runaway generations; the lenient JSON parser keeps the
+    truncated text and the gate fails it, which is the correct outcome for
+    an unbounded answer.
+    """
+    try:
+        return max(1000, int(os.environ.get("LEAGUE_MAX_OUTPUT_CHARS", "100000")))
+    except ValueError:
+        return 100000
+
 
 def _is_local(base_url: str) -> bool:
     """Loopback endpoints never require a key (ollama, openclaw, local vLLM)."""
@@ -207,12 +233,18 @@ class Pacer:
         self.min_interval = min_interval_seconds
         self.max_retries = max_retries
         self._last_call = 0.0
+        self._lock = threading.Lock()
 
     def pace(self) -> None:
-        wait = self.min_interval - (time.monotonic() - self._last_call)
-        if wait > 0:
-            time.sleep(wait)
-        self._last_call = time.monotonic()
+        # One lock across the sleep: with concurrent stages (parallel groups,
+        # ADR-011) the minimum interval applies to the shared port, so two
+        # threads can never fire requests closer together than the owner's
+        # pace-and-space preference allows.
+        with self._lock:
+            wait = self.min_interval - (time.monotonic() - self._last_call)
+            if wait > 0:
+                time.sleep(wait)
+            self._last_call = time.monotonic()
 
     def post_json(self, url: str, body: dict[str, Any], headers: dict[str, str],
                   timeout: int = REMOTE_TIMEOUT_SECONDS,
@@ -237,6 +269,84 @@ class Pacer:
                 raise AdapterError(f"{label} timed out: {e}") from e
         raise AdapterError(
             f"{label} still failing after {self.max_retries} attempts")
+
+    def post_stream(self, url: str, body: dict[str, Any], headers: dict[str, str],
+                    timeout: int = REMOTE_TIMEOUT_SECONDS,
+                    label: str = "LLM backend",
+                    extract: Callable[[dict[str, Any]], tuple[str, dict[str, Any]]]
+                    | None = None,
+                    sse: bool = True) -> tuple[str, dict[str, Any]]:
+        """POST a streaming request and reduce it to (text, usage) (ADR-011).
+
+        Handles both SSE payloads ("data: {...}" lines, [DONE] sentinel —
+        OpenAI-compat, Anthropic, Gemini) and raw NDJSON (Ollama native).
+        `extract(obj)` returns (text_piece, usage_update) per chunk. Retries
+        apply while establishing the connection, matching post_json; a
+        connection established then interrupted mid-stream is not retried
+        (partial output is discarded and the error surfaces — an honest
+        failure beats a silently duplicated generation).
+        """
+        data = json.dumps(body).encode("utf-8")
+        for attempt in range(1, self.max_retries + 1):
+            self.pace()
+            req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+            try:
+                resp = urllib.request.urlopen(req, timeout=timeout)
+                break
+            except urllib.error.HTTPError as e:
+                if e.code in (429, 500, 502, 503):
+                    time.sleep(min(30.0, 2.0 ** attempt))
+                    continue
+                raise AdapterError(
+                    f"{label} HTTP {e.code}: {e.read().decode()[:400]}") from e
+            except (TimeoutError, OSError) as e:
+                if attempt < self.max_retries:
+                    time.sleep(min(30.0, 2.0 ** attempt))
+                    continue
+                raise AdapterError(f"{label} timed out: {e}") from e
+        else:
+            raise AdapterError(
+                f"{label} still failing after {self.max_retries} attempts")
+
+        cap = max_output_chars()
+        text_parts: list[str] = []
+        usage: dict[str, Any] = {}
+        chars = 0
+        try:
+            with resp:
+                for raw in resp:
+                    line = raw.decode("utf-8", "replace").strip()
+                    if not line:
+                        continue
+                    if sse:
+                        if not line.startswith("data:"):
+                            continue  # event names/comments
+                        payload = line[5:].strip()
+                        if payload == "[DONE]":
+                            break
+                    else:
+                        payload = line
+                    try:
+                        obj = json.loads(payload)
+                    except json.JSONDecodeError:
+                        continue  # tolerate a malformed chunk; the stream continues
+                    if not isinstance(obj, dict):
+                        continue
+                    piece, usage_update = extract(obj) if extract else ("", {})
+                    if piece:
+                        text_parts.append(piece)
+                        chars += len(piece)
+                        if chars >= cap:
+                            break  # hard output cap: stop reading, stop paying
+                    if usage_update:
+                        usage.update(usage_update)
+        except (TimeoutError, OSError) as e:
+            # A stream interrupted mid-generation is an honest failure: the
+            # partial output is discarded and the error surfaces as an
+            # AdapterError (the pipeline only catches AdapterError).
+            raise AdapterError(
+                f"{label} stream interrupted: {e}") from e
+        return "".join(text_parts), usage
 
 
 def extract_text(content: Any) -> str:
@@ -283,6 +393,37 @@ class ModelPort:
             raise AdapterError(
                 f"Adapter {name!r} has kind {self.spec['kind']!r}, not {self.kind!r}")
         self.pacer = Pacer()
+        self._probed = False  # local pre-flight runs once per port (ADR-011)
+
+    def _preflight(self, base_url: str) -> None:
+        """Local pre-flight (ADR-011): a silent local endpoint fails in
+        seconds with a clear message, not after 30s x retries per stage.
+        Runs once per port instance; any HTTP response counts as alive
+        (a 404 on / still proves something is listening on that port).
+        """
+        if self._probed or not _is_local(base_url):
+            self._probed = True
+            return
+        self._probed = True
+        try:
+            urllib.request.urlopen(
+                urllib.request.Request(base_url, method="GET"),
+                timeout=PREFLIGHT_TIMEOUT_SECONDS)
+        except urllib.error.HTTPError:
+            pass  # the server answered; good enough
+        except Exception as e:  # noqa: BLE001 - a probe must never crash a run
+            reason = getattr(e, "reason", e)
+            # Only "nobody is listening" (refused) and "nobody answers"
+            # (timeout) mean dead. A reset or malformed reply still proves
+            # a listener exists; the real request surfaces the real error.
+            if isinstance(reason, (ConnectionRefusedError, TimeoutError,
+                                   socket.timeout)):
+                raise AdapterError(
+                    f"Adapter {self.name!r}: local endpoint {base_url!r} is not "
+                    f"answering ({reason}). Start the server or check the "
+                    "URL/port before running the mission.") from e
+            # Any other failure while probing means something IS listening;
+            # let the real request surface the actual error.
 
     def resolve_config(self, model: str | None = None) -> dict[str, Any]:
         """Resolve env-var config per the registry; fail fast and clearly."""
@@ -357,6 +498,7 @@ class OpenAICompatPort(ModelPort):
     def complete(self, system_prompt: str, user_prompt: str,
                  model: str | None = None) -> tuple[str, dict[str, Any]]:
         cfg = self.resolve_config(model)
+        self._preflight(cfg["base_url"])
         body = {
             "model": cfg["model"],
             "messages": [
@@ -370,10 +512,17 @@ class OpenAICompatPort(ModelPort):
         headers = {"Content-Type": "application/json"}
         if cfg["api_key"]:
             headers["Authorization"] = f"Bearer {cfg['api_key']}"
+        url = f"{cfg['base_url']}/chat/completions"
+        label = f"adapter {self.name!r}"
+        if streaming_enabled():
+            body["stream"] = True
+            text, usage = self.pacer.post_stream(
+                url, body, headers, timeout=_timeout_for(cfg["base_url"]),
+                label=label, sse=True, extract=self._stream_extract)
+            return text, self._norm_usage(usage, cfg["model"])
         payload = self.pacer.post_json(
-            f"{cfg['base_url']}/chat/completions", body, headers,
-            timeout=_timeout_for(cfg["base_url"]),
-            label=f"adapter {self.name!r}")
+            url, body, headers,
+            timeout=_timeout_for(cfg["base_url"]), label=label)
         try:
             content = payload["choices"][0]["message"].get("content")
             usage = payload.get("usage") or {}
@@ -384,6 +533,26 @@ class OpenAICompatPort(ModelPort):
                 _usage(usage.get("prompt_tokens"), usage.get("completion_tokens"),
                        cfg["model"]))
 
+    @staticmethod
+    def _stream_extract(chunk: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """OpenAI-compat SSE chunk -> (text piece, usage update)."""
+        piece = ""
+        try:
+            piece = chunk["choices"][0]["delta"].get("content") or ""
+        except (KeyError, IndexError, TypeError, AttributeError):
+            pass  # role-only or usage-only chunks carry no text
+        usage_update = {
+            "input_tokens": chunk.get("usage", {}).get("prompt_tokens")
+                if isinstance(chunk.get("usage"), dict) else None,
+            "output_tokens": chunk.get("usage", {}).get("completion_tokens")
+                if isinstance(chunk.get("usage"), dict) else None,
+        }
+        return piece, usage_update
+
+    @staticmethod
+    def _norm_usage(usage: dict[str, Any], model: str | None) -> dict[str, Any]:
+        return _usage(usage.get("input_tokens"), usage.get("output_tokens"), model)
+
 
 class AnthropicPort(ModelPort):
     """Anthropic Messages API (own wire format)."""
@@ -393,6 +562,7 @@ class AnthropicPort(ModelPort):
     def complete(self, system_prompt: str, user_prompt: str,
                  model: str | None = None) -> tuple[str, dict[str, Any]]:
         cfg = self.resolve_config(model)
+        self._preflight(cfg["base_url"])
         body = {
             "model": cfg["model"],
             "max_tokens": 8192,
@@ -405,10 +575,19 @@ class AnthropicPort(ModelPort):
             "x-api-key": cfg["api_key"],
             "anthropic-version": "2023-06-01",
         }
+        url = f"{cfg['base_url']}/messages"
+        label = f"adapter {self.name!r}"
+        if streaming_enabled():
+            body["stream"] = True
+            text, usage = self.pacer.post_stream(
+                url, body, headers, timeout=_timeout_for(cfg["base_url"]),
+                label=label, sse=True, extract=self._stream_extract)
+            return (text,
+                    _usage(usage.get("input_tokens"),
+                            usage.get("output_tokens"), cfg["model"]))
         payload = self.pacer.post_json(
-            f"{cfg['base_url']}/messages", body, headers,
-            timeout=_timeout_for(cfg["base_url"]),
-            label=f"adapter {self.name!r}")
+            url, body, headers,
+            timeout=_timeout_for(cfg["base_url"]), label=label)
         try:
             parts = payload["content"]
             usage = payload.get("usage") or {}
@@ -421,6 +600,22 @@ class AnthropicPort(ModelPort):
                 _usage(usage.get("input_tokens"), usage.get("output_tokens"),
                        cfg["model"]))
 
+    @staticmethod
+    def _stream_extract(event: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """Anthropic SSE event -> (text piece, usage update)."""
+        piece = ""
+        if event.get("type") == "content_block_delta":
+            piece = (event.get("delta") or {}).get("text") or ""
+        usage_update: dict[str, Any] = {}
+        if event.get("type") in ("message_start", "message_delta"):
+            u = (event.get("message") or {}).get("usage") or event.get("usage") or {}
+            if u:
+                usage_update = {
+                    "input_tokens": u.get("input_tokens"),
+                    "output_tokens": u.get("output_tokens"),
+                }
+        return piece, usage_update
+
 
 class GooglePort(ModelPort):
     """Google Gemini generateContent wire format."""
@@ -430,17 +625,28 @@ class GooglePort(ModelPort):
     def complete(self, system_prompt: str, user_prompt: str,
                  model: str | None = None) -> tuple[str, dict[str, Any]]:
         cfg = self.resolve_config(model)
+        self._preflight(cfg["base_url"])
         body = {
             "systemInstruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {"temperature": 0.2},
         }
+        headers = {"Content-Type": "application/json"}
+        label = f"adapter {self.name!r}"
+        if streaming_enabled():
+            url = (f"{cfg['base_url']}/models/{cfg['model']}:streamGenerateContent"
+                   f"?key={cfg['api_key']}&alt=sse")
+            text, usage = self.pacer.post_stream(
+                url, body, headers, timeout=_timeout_for(cfg["base_url"]),
+                label=label, sse=True, extract=self._stream_extract)
+            return (text,
+                    _usage(usage.get("promptTokenCount"),
+                            usage.get("candidatesTokenCount"), cfg["model"]))
         url = (f"{cfg['base_url']}/models/{cfg['model']}:generateContent"
                f"?key={cfg['api_key']}")
-        payload = self.pacer.post_json(url, body,
-                                       {"Content-Type": "application/json"},
+        payload = self.pacer.post_json(url, body, headers,
                                        timeout=_timeout_for(cfg["base_url"]),
-                                       label=f"adapter {self.name!r}")
+                                       label=label)
         try:
             parts = payload["candidates"][0]["content"]["parts"]
             usage = payload.get("usageMetadata") or {}
@@ -452,6 +658,24 @@ class GooglePort(ModelPort):
                 _usage(usage.get("promptTokenCount"),
                        usage.get("candidatesTokenCount"), cfg["model"]))
 
+    @staticmethod
+    def _stream_extract(chunk: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """Gemini streamGenerateContent SSE chunk -> (text piece, usage update)."""
+        piece = ""
+        try:
+            piece = "".join(p.get("text", "") for p in
+                            chunk["candidates"][0]["content"]["parts"]
+                            if isinstance(p, dict))
+        except (KeyError, IndexError, TypeError):
+            pass
+        usage_update: dict[str, Any] = {}
+        if chunk.get("usageMetadata"):
+            usage_update = {
+                "promptTokenCount": chunk["usageMetadata"].get("promptTokenCount"),
+                "candidatesTokenCount": chunk["usageMetadata"].get("candidatesTokenCount"),
+            }
+        return piece, usage_update
+
 
 class OllamaPort(ModelPort):
     """Ollama native /api/chat (dedicated adapter, no key, localhost default)."""
@@ -461,14 +685,26 @@ class OllamaPort(ModelPort):
     def complete(self, system_prompt: str, user_prompt: str,
                  model: str | None = None) -> tuple[str, dict[str, Any]]:
         cfg = self.resolve_config(model)
+        self._preflight(cfg["base_url"])
         body = {
             "model": cfg["model"],
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            "stream": False,
+            "stream": streaming_enabled(),
         }
+        if body["stream"]:
+            # Ollama streams NDJSON (one JSON object per line), not SSE.
+            text, usage = self.pacer.post_stream(
+                f"{cfg['base_url']}/api/chat", body,
+                {"Content-Type": "application/json"},
+                timeout=_timeout_for(cfg["base_url"]),
+                label="adapter 'ollama'", sse=False,
+                extract=self._stream_extract)
+            return (text,
+                    _usage(usage.get("prompt_eval_count"),
+                            usage.get("eval_count"), cfg["model"]))
         payload = self.pacer.post_json(
             f"{cfg['base_url']}/api/chat", body,
             {"Content-Type": "application/json"},
@@ -480,6 +716,19 @@ class OllamaPort(ModelPort):
         return (extract_text(text),
                 _usage(payload.get("prompt_eval_count"), payload.get("eval_count"),
                        cfg["model"]))
+
+    @staticmethod
+    def _stream_extract(chunk: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+        """Ollama NDJSON chunk -> (text piece, usage update)."""
+        msg = chunk.get("message") or {}
+        piece = msg.get("content") or ""
+        usage_update: dict[str, Any] = {}
+        if chunk.get("done"):
+            usage_update = {
+                "prompt_eval_count": chunk.get("prompt_eval_count"),
+                "eval_count": chunk.get("eval_count"),
+            }
+        return piece, usage_update
 
 
 _PORT_CLASSES: dict[str, type[ModelPort]] = {
