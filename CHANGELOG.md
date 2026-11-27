@@ -16,6 +16,14 @@ Dates are YYYY-MM-DD.
      ships, and summarize them in docs/architecture.md if they are a
      significant design decision (new ADR). -->
 
+### Added
+- **Continuous integration**: GitHub Actions workflow (`.github/workflows/tests.yml`)
+  running the full unittest suite on every push to `main` and every pull
+  request, on a Python 3.11/3.12/3.13 matrix (`fail-fast: false` so all
+  versions report). Python 3.10 is excluded (EOL October 2026). Uses free
+  GitHub-hosted runners only — no new dependencies, no paid services,
+  keeping the zero-infra posture.
+
 ## [0.5.0] - 2026-11-27
 
 ### Added
