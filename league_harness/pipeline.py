@@ -20,6 +20,30 @@ from .state import MissionState
 
 DEFAULT_CONTEXT_BUDGET = 4000
 
+# Prototype-first standing order (ADR-009): before any production code is
+# generated, the owner signs off on the mission's target interfaces and
+# reviews a prototype. Mechanically enforced by the three stages below.
+INTERFACE_SIGNOFF_TASK = (
+    "Confirm the mission's declared target interfaces; nothing is built "
+    "before this sign-off.")
+PROTOTYPE_REVIEW_TASK = (
+    "Review the delivered prototype for initial approval; the full build "
+    "proceeds only on your GO.")
+INTERFACE_SIGNOFF_PROMPT = (
+    "Mission targets: {interfaces}. Sign off on these interfaces "
+    "(UI / CLI / both) before any code is generated?")
+PROTOTYPE_TASK = (
+    "Deliver a prototype of this mission for the owner's initial review "
+    "BEFORE the full build. For each declared interface, produce the "
+    "appropriate prototype: a wireframe or mockup for UI, a mock dry-run or "
+    "simulated behavior for CLI, both when both are declared. This is a "
+    "prototype, not production code: the full build only starts after the "
+    "prototype review approves it."
+)
+PROTOTYPE_REVIEW_PROMPT = (
+    "The prototype ({interfaces}) is ready for initial review. Approve to "
+    "proceed to the full build?")
+
 DEBRIEF_TASK = (
     "Convene the post-deployment debrief: (1) end-to-end mission review, "
     "(2) issues found and how they were solved, (3) total cost to deploy the "
@@ -30,6 +54,12 @@ DEBRIEF_TASK = (
 
 DEFAULT_PIPELINE = [
     {"name": "architect",  "role": "architect",  "gate": None},
+    {"name": "interface-signoff", "role": "owner", "task": INTERFACE_SIGNOFF_TASK,
+     "gate": {"type": "human", "prompt": INTERFACE_SIGNOFF_PROMPT}},
+    {"name": "prototype", "role": "implementer",
+     "task": PROTOTYPE_TASK, "gate": None},
+    {"name": "prototype-review", "role": "owner", "task": PROTOTYPE_REVIEW_TASK,
+     "gate": {"type": "human", "prompt": PROTOTYPE_REVIEW_PROMPT}},
     {"name": "implementer", "role": "implementer",
      "gate": {"type": "always"}},
     {"name": "test",       "role": "tester",
@@ -56,6 +86,12 @@ DEFAULT_PIPELINE = [
 # still gates before the human sign-off. Select with {"profile": "lite"}.
 LITE_PIPELINE = [
     {"name": "architect", "role": "architect", "gate": None},
+    {"name": "interface-signoff", "role": "owner", "task": INTERFACE_SIGNOFF_TASK,
+     "gate": {"type": "human", "prompt": INTERFACE_SIGNOFF_PROMPT}},
+    {"name": "prototype", "role": "implementer",
+     "task": PROTOTYPE_TASK, "gate": None},
+    {"name": "prototype-review", "role": "owner", "task": PROTOTYPE_REVIEW_TASK,
+     "gate": {"type": "human", "prompt": PROTOTYPE_REVIEW_PROMPT}},
     {"name": "implementer", "role": "implementer", "gate": {"type": "always"}},
     {"name": "test", "role": "tester",
      "gate": {"type": "require_flag", "flag": "tests_passed", "bounce_to": "implementer"}},
@@ -102,6 +138,19 @@ def _validate_mission(mission: dict[str, Any]) -> None:
     for key in ("name", "description"):
         if not mission.get(key):
             raise ValueError(f"Mission spec missing required field: {key!r}")
+    # Prototype-first standing order (ADR-009): every mission declares the
+    # interfaces it targets; the interface sign-off gate presents them.
+    interfaces = mission.get("interfaces")
+    if not isinstance(interfaces, list) or not interfaces:
+        raise ValueError(
+            "Mission spec missing required field 'interfaces': declare which "
+            "interfaces this build targets, e.g. [\"cli\"], [\"ui\"], or "
+            "[\"ui\", \"cli\"].")
+    bad = [i for i in interfaces if i not in ("ui", "cli")]
+    if bad or len(set(interfaces)) != len(interfaces):
+        raise ValueError(
+            f"Invalid 'interfaces' {interfaces!r}: entries must be 'ui' and/or "
+            "'cli', without duplicates.")
     # Path-traversal guard: the mission name becomes a directory name (URL's audit).
     if not re.fullmatch(r"[\w][\w.-]{0,63}", mission["name"]):
         raise ValueError(
@@ -206,6 +255,12 @@ class Pipeline:
             gate = stage.get("gate")
             if gate and gate.get("type") == "human":
                 question = f"[{stage['name']}] {gate.get('prompt', 'Approve?')}"
+                if "{interfaces}" in question:
+                    # ADR-009: owner sign-off prompts can name the mission's
+                    # declared interfaces so the owner signs off on what they
+                    # see, not a generic question.
+                    declared = ", ".join(self.mission.get("interfaces", [])) or "none"
+                    question = question.replace("{interfaces}", declared)
                 if not self.human_gate(question, self._status_summary()):
                     return {"status": "blocked", "stage": stage["name"],
                             "reason": "human gate: sign-off not given"}

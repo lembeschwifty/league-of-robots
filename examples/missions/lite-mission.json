@@ -2,5 +2,6 @@
   "name": "lite-mission",
   "description": "Example lite-profile mission: for small missions where the full bench costs more than the work deserves. Review absorbs the security checklist; QA absorbs UAT and release checks; every quality verdict still gates before your sign-off.",
   "profile": "lite",
+  "interfaces": ["cli"],
   "max_iterations": 3
 }

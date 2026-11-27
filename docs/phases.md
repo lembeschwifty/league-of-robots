@@ -25,8 +25,10 @@ In short:
    manual effort), and recommendations for future features and improvements.
    Lessons feed future missions.
 
-In the harness, Phases 1-3 map to the `architect`, `implementer`, `test`,
-`review` and `security` stages; Phase 4 maps to the `qa` and `uat` stages,
+In the harness, Phases 1-3 map to the `architect`,
+`interface-signoff`, `prototype`, `prototype-review`, `implementer`, `test`,
+`review` and `security` stages (the interface sign-off and prototype
+review are the owner's gates between planning and building, ADR-009); Phase 4 maps to the `qa` and `uat` stages,
 both gated before `release-prep`; Phase 5 maps to `release-prep` plus the
 human `final-gate` (the repo push itself happens after the owner's APPROVE);
 and Phase 6 is the `debrief` stage that runs after sign-off (ADR-007). Roles

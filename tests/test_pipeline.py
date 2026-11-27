@@ -54,11 +54,14 @@ class TestPipeline(unittest.TestCase):
         self.assertIn("reason", result)
 
     def test_human_gate_blocks_when_not_approved(self):
-        mission = {"name": "t-human-no", "description": "test"}
+        mission = {"name": "t-human-no", "description": "test",
+                   "interfaces": ["ui", "cli"]}
         tmp = tempfile.mkdtemp()
         result = Pipeline(mission, tmp, lambda q, s: False).run()
         self.assertEqual(result["status"], "blocked")
-        self.assertEqual(result["stage"], "final-gate")
+        # With the prototype-first gates (ADR-009) the first human gate is
+        # the interface sign-off, before any build code exists.
+        self.assertEqual(result["stage"], "interface-signoff")
         self.assertIn("sign-off", result["reason"])
 
     def test_human_gate_passes_when_approved(self):
@@ -68,7 +71,7 @@ class TestPipeline(unittest.TestCase):
 
     def test_mission_spec_validation(self):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as f:
-            f.write('{"name": "x", "description": "d"}')
+            f.write('{"name": "x", "description": "d", "interfaces": ["cli"]}')
             path = f.name
         mission = load_mission(path)
         self.assertEqual(mission["name"], "x")
@@ -96,7 +99,8 @@ class TestPipeline(unittest.TestCase):
         src_dir = tempfile.mkdtemp()
         spec_path = os.path.join(src_dir, "mission.json")
         with open(spec_path, "w") as f:
-            json.dump({"name": "cli-override", "description": "d"}, f)
+            json.dump({"name": "cli-override", "description": "d",
+                       "interfaces": ["cli"]}, f)
         before = set(os.listdir(src_dir))
         rc = main(["run", spec_path, "--adapter", "mock",
                    "--auto-approve", "--out", tempfile.mkdtemp()])

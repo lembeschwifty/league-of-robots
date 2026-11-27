@@ -16,6 +16,7 @@ from pathlib import Path
 MISSION = {
     "name": "eof-gate-check",
     "description": "Mock mission for the EOF regression test.",
+    "interfaces": ["cli"],
     "stages": [
         {"name": "final-gate", "role": "owner",
          "gate": {"type": "human", "prompt": "Release?"}},

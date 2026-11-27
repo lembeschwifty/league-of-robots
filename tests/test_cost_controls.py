@@ -51,7 +51,8 @@ class TestMetering(unittest.TestCase):
 
 class TestProfiles(unittest.TestCase):
     def test_lite_profile_resolves(self):
-        mission = {"name": "m-lite", "description": "d", "profile": "lite"}
+        mission = {"name": "m-lite", "description": "d", "profile": "lite",
+                   "interfaces": ["cli"]}
         self.assertEqual(resolve_stages(mission), LITE_PIPELINE)
         _validate_mission(mission)  # should not raise
 
@@ -119,23 +120,26 @@ class TestResume(unittest.TestCase):
         return p.run()
 
     def test_resume_reuses_passed_stages(self):
-        mission = {"name": "m-resume", "description": "test", "profile": "lite"}
+        mission = {"name": "m-resume", "description": "test", "profile": "lite",
+                   "interfaces": ["cli"]}
         tmp = tempfile.mkdtemp()
         blocked = self._run_until_block(mission, tmp)
         self.assertEqual(blocked["status"], "blocked")
-        self.assertEqual(blocked["stage"], "final-gate")
+        # With the prototype-first gates (ADR-009), the first human gate is
+        # the interface sign-off, so a rejected run blocks there.
+        self.assertEqual(blocked["stage"], "interface-signoff")
 
-        # Resume with sign-off granted: everything before the human gate is
-        # reused; only the final gate (its stage output precedes the prompt)
-        # and the debrief actually re-run.
+        # Resume with sign-off granted: everything before the first human
+        # gate is reused; the run replays from the interface sign-off on.
         p = Pipeline(mission, tmp, lambda q, s: True, resume=True)
         result = p.run()
         self.assertEqual(result["status"], "complete")
-        self.assertEqual(p._adapter_calls, 2)  # final-gate + debrief
+        # architect is reused; all remaining stages re-run.
+        self.assertEqual(p._adapter_calls, len(LITE_PIPELINE) - 1)
         meta = json.loads((Path(tmp) / "stages.json").read_text())
         self.assertTrue(any(e.get("resumed") for e in meta["stages"]))
         # Resumed stages do not count as new LLM calls.
-        self.assertEqual(meta["cost"]["llm_calls"], 2)
+        self.assertEqual(meta["cost"]["llm_calls"], len(LITE_PIPELINE) - 1)
 
     def test_resume_without_previous_run_starts_fresh(self):
         mission = {"name": "m-resume-fresh", "description": "test",
@@ -146,14 +150,16 @@ class TestResume(unittest.TestCase):
         self.assertEqual(result["status"], "complete")
         self.assertEqual(p._adapter_calls, len(LITE_PIPELINE))
 
-    def test_resume_human_gate_always_re_asked(self):
+    def test_resume_human_gate_always_re_asked(self) -> None:
         # Even a completed run must re-ask sign-off on resume: the gate
         # records the owner's decision, and decisions are never carried over.
         mission = {"name": "m-resume-gate", "description": "test",
-                   "profile": "lite"}
+                   "profile": "lite", "interfaces": ["cli"]}
         tmp = tempfile.mkdtemp()
         Pipeline(mission, tmp, lambda q, s: True).run()
-        p = Pipeline(mission, tmp, lambda q, s: False, resume=True)
+        # Approve every gate except the final one: the run must still block.
+        p = Pipeline(mission, tmp, lambda q, s: "final-gate" not in q,
+                     resume=True)
         result = p.run()
         self.assertEqual(result["status"], "blocked")
         self.assertEqual(result["stage"], "final-gate")

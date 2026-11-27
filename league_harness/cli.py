@@ -30,7 +30,13 @@ def _prompt_sign_off() -> str:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    mission = load_mission(args.mission)
+    try:
+        mission = load_mission(args.mission)
+    except ValueError as e:
+        # A bad spec is an expected user error, not a crash: reject it
+        # cleanly (found while making 'interfaces' a required field, ADR-009).
+        print(f"invalid mission spec: {e}", file=sys.stderr)
+        return 2
     run_dir = str(Path(args.out) / mission["name"])
     Path(run_dir).mkdir(parents=True, exist_ok=True)
 
@@ -60,7 +66,11 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    load_mission(args.mission)
+    try:
+        load_mission(args.mission)
+    except ValueError as e:
+        print(f"invalid mission spec: {e}", file=sys.stderr)
+        return 2
     print(f"{args.mission}: valid mission spec")
     return 0
 

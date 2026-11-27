@@ -76,7 +76,7 @@ If a quality gate catches a problem, the work is sent back and retried. Here is
 a real run where the tests failed once (step order shows the send-back):
 
 ```text
-step order: architect -> implementer -> test -> implementer -> test -> review -> security -> qa -> uat -> release-prep -> final-gate -> debrief
+step order: architect -> interface-signoff -> prototype -> prototype-review -> implementer -> test -> implementer -> test -> review -> security -> qa -> uat -> release-prep -> final-gate -> debrief
 outcome:    complete
 ```
 
@@ -183,7 +183,9 @@ Details for developers, below the plain-language part.
 
 ## Mission spec format
 
-A mission is a JSON file: `name`, `description`, optional `max_iterations`
+A mission is a JSON file: `name`, `description`, and the required
+`interfaces` (a list of `ui` and/or `cli`: what this build targets — the
+interface sign-off gate presents it), plus optional `max_iterations`
 (default 3), optional `adapter` (`mock` or `mistral`), optional
 `simulate_failures` (mock adapter testing), optional `profile`
 (`full`, the default, or `lite`), and either optional `stages` or a
@@ -194,6 +196,7 @@ pipeline shown in the diagram above.
 {
   "name": "my-mission",
   "description": "Build the thing.",
+  "interfaces": ["cli"],
   "max_iterations": 3,
   "stages": [
     {"name": "architect", "role": "architect", "task": "Design it."},
@@ -278,15 +281,25 @@ fast instead of silently doing nothing.
 | # | Stage | Role | Gate | Bounces to |
 |---|---|---|---|---|
 | 1 | architect | architect | none | - |
-| 2 | implementer | implementer | `always` | - |
-| 3 | test | tester | `require_flag` (`tests_passed`) | implementer |
-| 4 | review | reviewer | `require_verdict` (`GO`) | implementer |
-| 5 | security | security | `require_verdict` (`GO`) | implementer |
-| 6 | qa | qa | `require_verdict` (`GO`) | architect |
-| 7 | uat | uat (Fry) | `require_verdict` (`GO`) | implementer |
-| 8 | release-prep | devops | none | - |
-| 9 | final-gate | owner | `human` (your typed `APPROVE`) | - |
-| 10 | debrief | supervisor (Bender) | `always` (informational) | - |
+| 2 | interface-signoff | owner | `human` (your typed `APPROVE`) | - |
+| 3 | prototype | implementer | none | - |
+| 4 | prototype-review | owner | `human` (your typed `APPROVE`) | - |
+| 5 | implementer | implementer | `always` | - |
+| 6 | test | tester | `require_flag` (`tests_passed`) | implementer |
+| 7 | review | reviewer | `require_verdict` (`GO`) | implementer |
+| 8 | security | security | `require_verdict` (`GO`) | implementer |
+| 9 | qa | qa | `require_verdict` (`GO`) | architect |
+| 10 | uat | uat (Fry) | `require_verdict` (`GO`) | implementer |
+| 11 | release-prep | devops | none | - |
+| 12 | final-gate | owner | `human` (your typed `APPROVE`) | - |
+| 13 | debrief | supervisor (Bender) | `always` (informational) | - |
+
+Stages 2-4 are the prototype-first gates (ADR-009), from the mission
+owner's standing order: before any build code is generated, you sign off on
+the declared target interfaces (UI / CLI / both, from the mission's required
+`interfaces` field), and you review a prototype before the full build
+starts. Rejected sign-offs block the run at that gate; `--resume` replays
+from it.
 
 The debrief stage carries an explicit task: end-to-end mission review, issues
 found and how they were solved, total cost to deploy the app, and
@@ -299,7 +312,7 @@ Default settings when the mission spec does not say otherwise:
 |---|---|---|
 | `max_iterations` | 3 | retry budget per stage before the mission blocks |
 | `adapter` | `mock` | offline, deterministic; `mistral` for real AI |
-| `profile` | `full` | `lite` for small missions (7 stages) |
+| `profile` | `full` | `lite` for small missions (10 stages) |
 | `context_budget` | 4000 chars | context given to a stage: recent output verbatim, older stages as summaries |
 | stage `model` / mission `model` | none | per-stage model tiering for the mistral adapter |
 | `MISTRAL_MODEL` | `mistral-large-latest` | fallback when no model is set |
@@ -320,6 +333,11 @@ inherits them:
   peer challenge; authority ("because I decided") is not an answer.
 - Nothing is published, deployed, or released without the mission owner's
   explicit final sign-off.
+- Prototype-first with interface sign-off: before any production code is
+  generated, the owner signs off on the target interfaces (UI / CLI /
+  both), and a prototype is delivered for the owner's initial review
+  before the full build. No interface sign-off, no code; no prototype
+  review, no full build (see ADR-009).
 
 ## Decision record (ADRs)
 
@@ -336,6 +354,7 @@ The short version; full context, options and consequences in
 | ADR-006 | `tools/make_git_repo.py` hand-builds a valid `.git` object store where the git binary is unavailable |
 | ADR-007 | The default pipeline gains a UAT gate (Fry) between QA and release prep, and an always-pass debrief stage after the human gate |
 | ADR-008 | Cost controls: metered token usage per stage and a summed `cost` block; a `lite` profile; per-stage `model` tiering; trimmed stage context under a `context_budget`; `--resume` from the last passed gate |
+| ADR-009 | Prototype-first gates: a required `interfaces` field, plus `interface-signoff` and `prototype-review` owner gates around a `prototype` stage before the implementer, in both profiles |
 
 ## Cost controls (v0.3)
 

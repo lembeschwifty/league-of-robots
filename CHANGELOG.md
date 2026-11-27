@@ -16,6 +16,30 @@ Dates are YYYY-MM-DD.
      ships, and summarize them in docs/architecture.md if they are a
      significant design decision (new ADR). -->
 
+### Added
+- **Prototype-first gates (ADR-009):** every mission now passes through
+  `interface-signoff`, `prototype` and `prototype-review` stages between
+  the architect and the implementer, in both the `full` and `lite`
+  profiles. The interface sign-off asks the mission owner to approve the
+  declared target interfaces (UI / CLI / both) before any build code is
+  generated; the prototype stage delivers a prototype for the owner's
+  initial review; the prototype review gates the full build on the
+  owner's approval. Owner prompts may use a `{interfaces}` placeholder
+  that the harness fills with the mission's declared interfaces.
+- The base standing orders embedded in every role's system prompt now
+  include the prototype-first order.
+- Tests: `tests/test_prototype_gates.py` (13 tests) covering spec
+  validation, pipeline shape in both profiles, gate blocking behavior,
+  prompt substitution and the example specs.
+- The CLI now rejects an invalid mission spec with a clean
+  `invalid mission spec: ...` error (exit code 2) instead of a
+  traceback — surfaced by the new required field.
+
+### Changed (BREAKING)
+- **`interfaces` is now a required mission-spec field** (a non-empty list
+  of `ui` and/or `cli`, no duplicates). Existing specs must add, e.g.,
+  `"interfaces": ["cli"]`. Both example mission specs were updated.
+
 ## [0.3.0] - 2026-11-27
 
 Cost controls, from the first post-deployment debrief's ranked backlog

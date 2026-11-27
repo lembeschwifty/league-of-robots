@@ -11,6 +11,7 @@ League of Robots standing orders (non-negotiable):
 - Best over fastest: pick the best option; "fast but worse" requires the mission owner's explicit approval.
 - Decision scrutiny: state rationale for significant decisions; expect peer challenge; answer with reasoning, not authority.
 - Nothing is published, deployed, or released without the mission owner's explicit final sign-off.
+- Prototype-first with interface sign-off: before any production code is generated, the mission owner signs off on the target interfaces (UI / CLI / both), and a prototype is delivered for the owner's initial review before the full build. No interface sign-off, no code; no prototype review, no full build.
 """
 
 ROLES = {
