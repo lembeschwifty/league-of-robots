@@ -1,0 +1,390 @@
+"""Tests for the ModelPort seam and the adapter registry (ADR-010).
+
+Run: python -m unittest tests.test_model_ports
+
+Wire formats are exercised against a local stub HTTP server (no network,
+no keys): request path/headers/body, response extraction, usage
+normalization and retry-on-429 for every port family.
+"""
+
+import contextlib
+import io
+import json
+import os
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from league_harness.adapters import (AdapterError, StageAdapter,
+                                     build_adapter)
+from league_harness.model_ports import (ADAPTER_REGISTRY, MockPort,
+                                        OPEN_SOURCE_LOCAL_ADAPTERS,
+                                        build_port, list_adapters)
+
+
+class RecordingHandler(BaseHTTPRequestHandler):
+    """Records every request; replies from a scripted list of responses."""
+
+    requests: list[dict] = []
+    responses: list[dict] = []  # each: {"status": int, "body": dict}
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        body = json.loads(self.rfile.read(length) or b"{}")
+        RecordingHandler.requests.append({
+            "path": self.path,
+            "headers": {k.lower(): v for k, v in self.headers.items()},
+            "body": body,
+        })
+        reply = RecordingHandler.responses[len(RecordingHandler.requests) - 1]
+        data = json.dumps(reply["body"]).encode()
+        self.send_response(reply["status"])
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass  # keep test output clean
+
+
+class StubServer:
+    def __init__(self):
+        RecordingHandler.requests = []
+        RecordingHandler.responses = []
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), RecordingHandler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    @property
+    def last(self) -> dict:
+        return RecordingHandler.requests[-1]
+
+
+class EnvFixture(unittest.TestCase):
+    """Isolated env vars per test; auto-cleaned."""
+
+    VARS = ["MISTRAL_API_KEY", "MISTRAL_BASE_URL", "MISTRAL_MODEL",
+            "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL",
+            "GEMINI_API_KEY", "GOOGLE_BASE_URL", "GOOGLE_MODEL",
+            "OLLAMA_URL", "OLLAMA_MODEL", "OPENAI_BASE_URL", "OPENAI_API_KEY",
+            "OPENAI_MODEL", "OPENCLAW_URL", "OPENCLAW_TOKEN",
+            "QWEN_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL",
+            "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL",
+            "GLM_API_KEY", "GLM_BASE_URL", "GLM_MODEL",
+            "KIMI_API_KEY", "KIMI_BASE_URL", "KIMI_MODEL"]
+
+    def setUp(self):
+        self.saved = {v: os.environ.pop(v, None) for v in self.VARS}
+
+    def tearDown(self):
+        for v, val in self.saved.items():
+            if val is None:
+                os.environ.pop(v, None)
+            else:
+                os.environ[v] = val
+
+
+def ok_json(summary="ok", verdict="GO"):
+    return json.dumps({"summary": summary, "verdict": verdict, "passed": True,
+                       "tests_passed": True, "findings": [], "decisions": [],
+                       "challenges": [], "artifacts": []})
+
+
+class TestRegistry(EnvFixture):
+    def test_registry_has_the_eleven_named_adapters(self):
+        self.assertEqual(sorted(ADAPTER_REGISTRY), sorted(
+            ["mock", "mistral", "anthropic", "google", "ollama",
+             "openai-compat", "openclaw", "qwen", "deepseek", "glm", "kimi"]))
+
+    def test_open_source_local_designations(self):
+        self.assertEqual(OPEN_SOURCE_LOCAL_ADAPTERS, (
+            "deepseek", "glm", "kimi", "mock", "ollama",
+            "openai-compat", "openclaw", "qwen"))
+
+    def test_list_adapters_dump_is_complete(self):
+        rows = list_adapters()
+        self.assertEqual(len(rows), 11)
+        for row in rows:
+            self.assertIn(row["adapter"], ADAPTER_REGISTRY)
+            self.assertTrue(row["notes"])
+
+    def test_unknown_adapter_names_fail_cleanly(self):
+        for bad in ("", "gpt", "Nonexistent"):
+            with self.assertRaises(AdapterError):
+                build_port(bad)
+            with self.assertRaises(AdapterError):
+                build_adapter({"adapter": bad})
+
+    def test_remote_adapters_fail_fast_without_key(self):
+        for name, key_env in [("qwen", "QWEN_API_KEY"),
+                              ("deepseek", "DEEPSEEK_API_KEY"),
+                              ("glm", "GLM_API_KEY"),
+                              ("kimi", "KIMI_API_KEY"),
+                              ("mistral", "MISTRAL_API_KEY"),
+                              ("anthropic", "ANTHROPIC_API_KEY")]:
+            with self.assertRaises(AdapterError) as ctx:
+                build_adapter({"adapter": name})
+            self.assertIn(key_env, str(ctx.exception))
+
+    def test_openai_compat_requires_base_url(self):
+        with self.assertRaises(AdapterError) as ctx:
+            build_adapter({"adapter": "openai-compat", "model": "m"})
+        self.assertIn("OPENAI_BASE_URL", str(ctx.exception))
+
+    def test_ollama_needs_a_model(self):
+        with self.assertRaises(AdapterError) as ctx:
+            build_adapter({"adapter": "ollama"})
+        self.assertIn("OLLAMA_MODEL", str(ctx.exception))
+        os.environ["OLLAMA_MODEL"] = "qwen3:14b"
+        self.assertIsInstance(build_adapter({"adapter": "ollama"}), StageAdapter)
+
+    def test_build_adapter_routes_every_live_name_to_stage_adapter(self):
+        os.environ["MISTRAL_API_KEY"] = "k"
+        os.environ["ANTHROPIC_API_KEY"] = "k"
+        os.environ["GEMINI_API_KEY"] = "k"
+        os.environ["OLLAMA_MODEL"] = "llama3.3"
+        os.environ["OPENAI_BASE_URL"] = "http://localhost:8000/v1"
+        os.environ["OPENAI_MODEL"] = "m"
+        os.environ["QWEN_API_KEY"] = "k"
+        os.environ["DEEPSEEK_API_KEY"] = "k"
+        os.environ["GLM_API_KEY"] = "k"
+        os.environ["KIMI_API_KEY"] = "k"
+        for name in ("mistral", "anthropic", "google", "ollama",
+                     "openai-compat", "openclaw", "qwen", "deepseek",
+                     "glm", "kimi"):
+            # Building an adapter never dials the network (openclaw resolves
+            # to its localhost default and constructs); only a run does.
+            adapter = build_adapter({"adapter": name})
+            self.assertIsInstance(adapter, StageAdapter, name)
+            self.assertEqual(adapter.name, name)
+
+    def test_openclaw_resolves_without_model_or_key(self):
+        # The gateway routes to the configured agent: no model, no key,
+        # and localhost base URL by default.
+        os.environ["OPENCLAW_URL"] = "http://localhost:18789/v1"
+        port = build_port("openclaw")
+        cfg = port.resolve_config()
+        self.assertTrue(cfg["is_local"])
+        self.assertIsNone(cfg["model"])
+
+
+class TestOpenAICompatWire(EnvFixture):
+    def test_request_shape_auth_and_usage(self):
+        stub = StubServer()
+        try:
+            RecordingHandler.responses = [{"status": 200, "body": {
+                "choices": [{"message": {"content": ok_json()}}],
+                "usage": {"prompt_tokens": 11, "completion_tokens": 7}}}]
+            os.environ["OPENAI_BASE_URL"] = stub.url
+            os.environ["OPENAI_API_KEY"] = "sk-test"
+            port = build_port("openai-compat")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=1)
+            text, usage = port.complete("sys", "user", "my-model")
+            self.assertEqual(json.loads(text)["verdict"], "GO")
+            self.assertEqual(usage, {"input_tokens": 11,
+                                     "output_tokens": 7, "model": "my-model"})
+            req = stub.last
+            self.assertEqual(req["path"], "/chat/completions")
+            self.assertEqual(req["headers"].get("authorization"), "Bearer sk-test")
+            self.assertEqual(req["body"]["model"], "my-model")
+            self.assertEqual(req["body"]["messages"][0]["role"], "system")
+            self.assertEqual(req["body"]["temperature"], 0.2)
+        finally:
+            stub.close()
+
+    def test_retry_on_429_then_success(self):
+        stub = StubServer()
+        try:
+            RecordingHandler.responses = [
+                {"status": 429, "body": {"error": "rate limited"}},
+                {"status": 200, "body": {
+                    "choices": [{"message": {"content": ok_json()}}],
+                    "usage": {"prompt_tokens": 1, "completion_tokens": 1}}},
+            ]
+            os.environ["OPENAI_BASE_URL"] = stub.url
+            port = build_port("openai-compat", min_interval_seconds=0)
+            import league_harness.model_ports as mp
+            original_sleep = mp.time.sleep
+            mp.time.sleep = lambda s: None
+            try:
+                port.complete("sys", "user", "m")
+            finally:
+                mp.time.sleep = original_sleep
+            self.assertEqual(len(RecordingHandler.requests), 2)
+        finally:
+            stub.close()
+
+    def test_content_parts_are_normalized(self):
+        stub = StubServer()
+        try:
+            RecordingHandler.responses = [{"status": 200, "body": {
+                "choices": [{"message": {"content": [
+                    {"type": "thinking", "thinking": "hmm"},
+                    {"type": "text", "text": ok_json()},
+                ]}}],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 2}}}]
+            os.environ["OPENAI_BASE_URL"] = stub.url
+            port = build_port("openai-compat")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=1)
+            text, _ = port.complete("sys", "user", "m")
+            self.assertEqual(json.loads(text)["summary"], "ok")
+        finally:
+            stub.close()
+
+    def test_openclaw_omits_model_when_none(self):
+        stub = StubServer()
+        try:
+            RecordingHandler.responses = [{"status": 200, "body": {
+                "choices": [{"message": {"content": ok_json()}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1}}}]
+            os.environ["OPENCLAW_URL"] = stub.url
+            port = build_port("openclaw")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=1)
+            port.complete("sys", "user")
+            self.assertNotIn("model", stub.last["body"])
+            self.assertEqual(stub.last["path"], "/chat/completions")
+        finally:
+            stub.close()
+
+
+class TestAnthropicWire(EnvFixture):
+    def test_messages_endpoint_headers_and_usage(self):
+        stub = StubServer()
+        try:
+            RecordingHandler.responses = [{"status": 200, "body": {
+                "content": [{"type": "text", "text": ok_json()}],
+                "usage": {"input_tokens": 5, "output_tokens": 3}}}]
+            os.environ["ANTHROPIC_BASE_URL"] = stub.url
+            os.environ["ANTHROPIC_API_KEY"] = "ak-test"
+            port = build_port("anthropic")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=1)
+            text, usage = port.complete("sys", "user", "claude-x")
+            self.assertEqual(stub.last["path"], "/messages")
+            self.assertEqual(stub.last["headers"].get("x-api-key"), "ak-test")
+            self.assertEqual(stub.last["headers"].get("anthropic-version"),
+                             "2023-06-01")
+            self.assertEqual(stub.last["body"]["system"], "sys")
+            self.assertEqual(stub.last["body"]["model"], "claude-x")
+            self.assertEqual(usage, {"input_tokens": 5, "output_tokens": 3,
+                                     "model": "claude-x"})
+            self.assertEqual(json.loads(text)["verdict"], "GO")
+        finally:
+            stub.close()
+
+
+class TestGoogleWire(EnvFixture):
+    def test_generatecontent_path_and_usage(self):
+        stub = StubServer()
+        try:
+            RecordingHandler.responses = [{"status": 200, "body": {
+                "candidates": [{"content": {"parts": [{"text": ok_json()}]}}],
+                "usageMetadata": {"promptTokenCount": 9,
+                                  "candidatesTokenCount": 4}}}]
+            os.environ["GOOGLE_BASE_URL"] = stub.url
+            os.environ["GEMINI_API_KEY"] = "gk-test"
+            port = build_port("google")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=1)
+            text, usage = port.complete("sys", "user", "gemini-x")
+            self.assertTrue(stub.last["path"].startswith(
+                "/models/gemini-x:generateContent"))
+            self.assertIn("key=gk-test", stub.last["path"])
+            self.assertEqual(stub.last["body"]["systemInstruction"]
+                             ["parts"][0]["text"], "sys")
+            self.assertEqual(usage, {"input_tokens": 9, "output_tokens": 4,
+                                     "model": "gemini-x"})
+            self.assertEqual(json.loads(text)["passed"], True)
+        finally:
+            stub.close()
+
+
+class TestOllamaWire(EnvFixture):
+    def test_native_api_chat(self):
+        stub = StubServer()
+        try:
+            RecordingHandler.responses = [{"status": 200, "body": {
+                "message": {"role": "assistant", "content": ok_json()},
+                "prompt_eval_count": 21, "eval_count": 8}}]
+            os.environ["OLLAMA_URL"] = stub.url
+            os.environ["OLLAMA_MODEL"] = "qwen3:14b"
+            port = build_port("ollama")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=1)
+            text, usage = port.complete("sys", "user")
+            self.assertEqual(stub.last["path"], "/api/chat")
+            self.assertEqual(stub.last["body"]["model"], "qwen3:14b")
+            self.assertIs(stub.last["body"]["stream"], False)
+            self.assertEqual(usage, {"input_tokens": 21, "output_tokens": 8,
+                                     "model": "qwen3:14b"})
+            self.assertEqual(json.loads(text)["verdict"], "GO")
+        finally:
+            stub.close()
+
+
+class TestStageAdapter(EnvFixture):
+    def test_parse_fenced_json(self):
+        out = StageAdapter._parse("```json\n" + ok_json() + "\n```",
+                                  "tester", "test")
+        self.assertEqual(out["stage"], "test")
+        self.assertEqual(out["verdict"], "GO")
+
+    def test_parse_chatty_model_falls_back(self):
+        out = StageAdapter._parse("blah blah not json", "ux", "ui")
+        self.assertIn("parse_error", out)
+        self.assertIn("not valid JSON", out["findings"][0])
+
+    def test_mock_port_end_to_end_meters_zero(self):
+        adapter = StageAdapter(MockPort("mock"))
+        out = adapter.run_stage("architect", "sys", "do the thing",
+                                {"mission": "m", "outputs": {}}, "architect")
+        self.assertEqual(out["verdict"], "GO")
+        self.assertEqual(out["usage"], {"input_tokens": 0, "output_tokens": 0,
+                                        "model": "mock"})
+
+
+class TestCliAdapterSurface(EnvFixture):
+    """The CLI accepts every registered adapter name and fails cleanly."""
+
+    def setUp(self):
+        super().setUp()
+        from league_harness.cli import main
+        self.main = main
+        self.tmp = tempfile.mkdtemp()
+        self.spec = os.path.join(self.tmp, "m.json")
+        with open(self.spec, "w") as f:
+            json.dump({"name": "m", "description": "d", "interfaces": ["cli"],
+                       "profile": "lite", "adapter": "mock"}, f)
+
+    def test_cli_rejects_unknown_adapter_names(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            with self.assertRaises(SystemExit):
+                self.main(["run", self.spec, "--adapter", "grok",
+                           "--auto-approve"])
+
+    def test_cli_mock_run_completes(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = self.main(["run", self.spec, "--adapter", "mock",
+                            "--auto-approve", "--out",
+                            os.path.join(self.tmp, "runs")])
+        self.assertEqual(rc, 0)
+
+    def test_cli_live_adapter_without_config_fails_fast(self):
+        # qwen without QWEN_API_KEY: adapter error, clean exit, no run.
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            with contextlib.redirect_stdout(io.StringIO()):
+                rc = self.main(["run", self.spec, "--adapter", "qwen",
+                                "--auto-approve"])
+        self.assertNotEqual(rc, 0)
+        self.assertIn("adapter error", err.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

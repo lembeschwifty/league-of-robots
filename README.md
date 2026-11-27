@@ -240,14 +240,54 @@ challenges record peer-review rounds (question, answer, outcome).
 
 ## Adapters
 
+Two layers (ADR-010): a transport seam (`league_harness/model_ports.py`,
+one `ModelPort` per wire-format family) and a shared `StageAdapter` that
+builds the stage prompt, enforces the strict JSON output contract and meters
+usage for every backend. Config is environment variables only — never paste
+keys into mission specs or chat. Localhost endpoints never require a key,
+and every live adapter validates its env config when the run starts, failing
+fast with a clear message. All ports share the same pacing (1s minimum
+interval) and exponential backoff on 429/5xx, and all meter token usage.
+
 - `mock` (default): deterministic, offline, zero keys; `simulate_failures`
   injects gate failures to test routing. Suitable for CI.
 - `mistral`: calls api.mistral.ai. Config: `MISTRAL_API_KEY` (required),
   `MISTRAL_MODEL` (default `mistral-large-latest`), `MISTRAL_BASE_URL`.
-  Requests are paced (1s minimum interval), 429/5xx and socket timeouts are
-  retried with exponential backoff, and reasoning-model content lists
-  (thinking/text parts) are normalized to plain text, discarding thinking
-  blocks so gates judge the answer, not the scratchpad.
+- `anthropic`: Anthropic Messages API. Config: `ANTHROPIC_API_KEY`,
+  `ANTHROPIC_MODEL` (default `claude-sonnet-4-5`), `ANTHROPIC_BASE_URL`.
+- `google`: Gemini generateContent. Config: `GEMINI_API_KEY`,
+  `GOOGLE_MODEL` (default `gemini-2.5-flash`), `GOOGLE_BASE_URL`.
+- `ollama` (**open-source / local**): Ollama's native `/api/chat`, localhost
+  by default, no key. Config: `OLLAMA_URL`, `OLLAMA_MODEL` (set the model
+  you pulled).
+- `openai-compat` (**open-source / local**): any OpenAI-compatible endpoint
+  — vLLM, llama.cpp, LM Studio, OpenRouter. Config: `OPENAI_BASE_URL`
+  (required), `OPENAI_MODEL`, `OPENAI_API_KEY` (only when the endpoint is
+  remote).
+- `openclaw` (**open-source / local**): an OpenClaw Gateway's
+  OpenAI-compatible chat/completions endpoint. Enable
+  `gateway.http.endpoints.chatCompletions` in your OpenClaw config; the
+  endpoint is operator-equivalent, so keep it loopback-only. No model is
+  needed — the gateway routes to your configured agent. Config:
+  `OPENCLAW_URL`, `OPENCLAW_TOKEN` (when gateway auth is on).
+- `qwen` (**open-source model**): Qwen via DashScope's OpenAI-compatible
+  endpoint. Config: `QWEN_API_KEY`, `QWEN_MODEL` (default `qwen-max`).
+- `deepseek` (**open-source model**): DeepSeek's OpenAI-compatible API.
+  Config: `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` (default `deepseek-chat`).
+- `glm` (**open-source model**): GLM (Z.ai / Zhipu). Config: `GLM_API_KEY`,
+  `GLM_MODEL` (default `glm-5.3-flash`).
+- `kimi` (**open-source model**): Kimi K3 (Moonshot). Config: `KIMI_API_KEY`,
+  `KIMI_MODEL` (default `kimi-k3`).
+
+Reasoning-model content lists (thinking/text parts) are normalized to plain
+text for every OpenAI-style backend, discarding thinking blocks so gates
+judge the answer, not the scratchpad.
+
+Example: run a mission on a local Ollama model.
+
+```bash
+OLLAMA_MODEL=qwen3:14b python -m league_harness.cli run mission.json --adapter ollama
+```
 
 **Honest limits:**
 
@@ -311,10 +351,10 @@ Default settings when the mission spec does not say otherwise:
 | Setting | Default | Notes |
 |---|---|---|
 | `max_iterations` | 3 | retry budget per stage before the mission blocks |
-| `adapter` | `mock` | offline, deterministic; `mistral` for real AI |
+| `adapter` | `mock` | offline, deterministic; or any live backend: `mistral`, `anthropic`, `google`, `ollama`, `openai-compat`, `openclaw`, `qwen`, `deepseek`, `glm`, `kimi` (see [Adapters](#adapters)) |
 | `profile` | `full` | `lite` for small missions (10 stages) |
 | `context_budget` | 4000 chars | context given to a stage: recent output verbatim, older stages as summaries |
-| stage `model` / mission `model` | none | per-stage model tiering for the mistral adapter |
+| stage `model` / mission `model` | none | per-stage model tiering, passed to any live adapter's port |
 | `MISTRAL_MODEL` | `mistral-large-latest` | fallback when no model is set |
 | API pacing | 1 request / second minimum | 429/5xx and socket timeouts retried with backoff |
 

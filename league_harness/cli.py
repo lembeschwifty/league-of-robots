@@ -1,7 +1,7 @@
 """Command line interface for the League of Robots agent harness.
 
 Usage:
-    python -m league_harness.cli run mission.json [--adapter mock|mistral] [--auto-approve] [--resume] [--out runs/]
+    python -m league_harness.cli run mission.json [--adapter <name>] [--auto-approve] [--resume] [--out runs/]
     python -m league_harness.cli validate mission.json
 """
 
@@ -12,6 +12,7 @@ import tempfile
 from pathlib import Path
 
 from .adapters import AdapterError
+from .model_ports import ADAPTER_REGISTRY
 from .pipeline import Pipeline, load_mission
 
 
@@ -82,7 +83,8 @@ def main(argv: list[str] | None = None) -> int:
 
     p_run = sub.add_parser("run", help="run a mission through the pipeline")
     p_run.add_argument("mission")
-    p_run.add_argument("--adapter", choices=["mock", "mistral"], default=None)
+    p_run.add_argument("--adapter", choices=sorted(ADAPTER_REGISTRY), default=None,
+                       help="mock for offline dry runs; any named live backend (see README Adapters)")
     p_run.add_argument("--auto-approve", action="store_true",
                        help="skip interactive human gates (CI / testing only)")
     p_run.add_argument("--resume", action="store_true",

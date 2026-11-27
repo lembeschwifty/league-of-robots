@@ -17,6 +17,27 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **ModelPort seam + adapter registry (ADR-010, cross-platform Phase 1):**
+  the adapter layer split into a provider-agnostic transport seam and a
+  shared stage adapter. 11 named adapters: `mock`, `mistral`, `anthropic`,
+  `google`, `ollama` (dedicated, native /api/chat, localhost default, no
+  key), `openai-compat` (generic open-source/local route: vLLM, llama.cpp,
+  LM Studio, OpenRouter), `openclaw` (OpenClaw Gateway's OpenAI-compatible
+  chat/completions endpoint; loopback-only, operator-equivalent, no model
+  required), and the named open-source model presets `qwen`, `deepseek`,
+  `glm` (default model GLM 5.3 Flash) and `kimi` (Kimi K3, Moonshot), all
+  over the shared OpenAI-compatible transport. Config stays 12-factor:
+  env-var keys and base URLs, never in specs or code; localhost endpoints
+  never require a key and use a shorter (30s) timeout so a silent local
+  endpoint fails fast; every live adapter validates config at build time
+  (fail fast with a clear message). All wire formats, retries, pacing and
+  usage normalization live in `league_harness/model_ports.py`; prompt
+  building, the output contract and JSON parsing live in the shared
+  `StageAdapter`. `MistralAdapter` is unchanged in behavior (now the
+  OpenAI-compatible transport pointed at the Mistral registry entry).
+- `build_adapter` and the CLI `--adapter` flag accept all 11 adapter names,
+  not just `mock` and `mistral`.
+
 - **Prototype-first gates (ADR-009):** every mission now passes through
   `interface-signoff`, `prototype` and `prototype-review` stages between
   the architect and the implementer, in both the `full` and `lite`

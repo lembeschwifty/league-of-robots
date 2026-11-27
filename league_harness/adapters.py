@@ -1,8 +1,16 @@
-"""LLM adapters. Dry-run mock is the default; a Mistral API adapter is included.
+"""LLM adapters: prompt building, the output contract, and JSON parsing.
 
-Both adapters implement the same tiny interface used by the pipeline:
+Two layers (ADR-010):
 
-    run_stage(role, system_prompt, task, context) -> dict
+- model_ports.py owns the transport seam (wire format, auth, retries, usage
+  normalization) behind one interface per provider family.
+- adapters.py owns everything provider-independent: the stage prompt, the
+  strict-JSON OUTPUT_CONTRACT, lenient parsing, and metered usage. This is
+  StageAdapter, one class shared by every backend.
+
+Both layers implement the same tiny interface used by the pipeline:
+
+    run_stage(role, system_prompt, task, context, stage, model) -> dict
 
 The returned dict is the stage output the gates evaluate. It is expected to
 contain fields like `summary`, `verdict`, `passed`, plus a `decisions` list
@@ -11,14 +19,13 @@ contain fields like `summary`, `verdict`, `passed`, plus a `decisions` list
 
 import json
 import os
-import time
-import urllib.error
-import urllib.request
 from typing import Any
 
+from .model_ports import (ADAPTER_REGISTRY, AdapterError, ModelPort,
+                          build_port, extract_text)
 
-class AdapterError(Exception):
-    """Raised when an LLM adapter cannot complete a stage."""
+__all__ = ["AdapterError", "OUTPUT_CONTRACT", "DEFAULT_MOCK_SUMMARY",
+           "MockAdapter", "StageAdapter", "MistralAdapter", "build_adapter"]
 
 
 OUTPUT_CONTRACT = """\
@@ -79,7 +86,7 @@ class MockAdapter:
             "decisions": [],
             "challenges": [],
             "artifacts": [],
-            # Same usage shape as the mistral adapter so cost accounting is
+            # Same usage shape as live adapters so cost accounting is
             # uniform across dry runs and live runs (metering, ADR-008).
             "usage": {"input_tokens": 0, "output_tokens": 0,
                       "model": "mock"},
@@ -87,117 +94,45 @@ class MockAdapter:
         return output
 
 
-class MistralAdapter:
-    """Talks to the Mistral API (api.mistral.ai), OpenAI-compatible style.
+class StageAdapter:
+    """Provider-independent adapter: composes a ModelPort, builds the stage
+    prompt, enforces the output contract, parses leniently, meters usage.
 
-    Config via environment (12-factor; no secrets in code):
-      MISTRAL_API_KEY   - required
-      MISTRAL_MODEL     - default "mistral-large-latest"
-      MISTRAL_BASE_URL  - default "https://api.mistral.ai/v1"
-
-    Pacing (the mission owner's standing preference, ADR-003): requests are spaced out
-    with a minimum interval, and 429 rate-limit responses are retried with
-    exponential backoff instead of hammering the API.
+    Every live backend (mistral, anthropic, google, ollama, openai-compat,
+    openclaw, qwen, deepseek, glm, kimi) runs through this one class; only
+    the port differs.
     """
 
-    def __init__(self, min_interval_seconds: float = 1.0, max_retries: int = 5):
-        self.api_key = os.environ.get("MISTRAL_API_KEY")
-        if not self.api_key:
-            raise AdapterError(
-                "MISTRAL_API_KEY is not set. Use the mock adapter for dry runs "
-                "(no key required) or export your key."
-            )
-        self.model = os.environ.get("MISTRAL_MODEL", "mistral-large-latest")
-        self.base_url = os.environ.get("MISTRAL_BASE_URL", "https://api.mistral.ai/v1").rstrip("/")
-        self.min_interval = min_interval_seconds
-        self.max_retries = max_retries
-        self._last_call = 0.0
+    def __init__(self, port: ModelPort):
+        self.port = port
 
-    def _pace(self) -> None:
-        wait = self.min_interval - (time.monotonic() - self._last_call)
-        if wait > 0:
-            time.sleep(wait)
-        self._last_call = time.monotonic()
+    @property
+    def name(self) -> str:
+        return self.port.name
 
     def run_stage(self, role: str, system_prompt: str, task: str,
                   context: dict[str, Any], stage: str,
                   model: str | None = None) -> dict[str, Any]:
-        # Per-stage model tiering (ADR-008): a mission can route routine
-        # stages to a cheap model and judgment stages to a stronger one.
-        use_model = model or self.model
         user_msg = (
             f"Mission: {context.get('mission', '(unnamed)')}\n"
             f"Stage: {stage}\n\nPrevious stage outputs:\n"
             f"{json.dumps(context.get('outputs', {}), indent=2)[:8000]}\n\n"
             f"Task:\n{task}\n\n{OUTPUT_CONTRACT}"
         )
-        body = json.dumps({
-            "model": use_model,
-            "messages": [
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_msg},
-            ],
-            "temperature": 0.2,
-        }).encode("utf-8")
-
-        for attempt in range(1, self.max_retries + 1):
-            self._pace()
-            req = urllib.request.Request(
-                f"{self.base_url}/chat/completions",
-                data=body,
-                headers={
-                    "Authorization": f"Bearer {self.api_key}",
-                    "Content-Type": "application/json",
-                },
-                method="POST",
-            )
-            try:
-                with urllib.request.urlopen(req, timeout=240) as resp:
-                    payload = json.load(resp)
-                content = self._extract_text(payload["choices"][0]["message"].get("content"))
-                output = self._parse(content, role, stage)
-                # Metering (ADR-008): record actual token usage so the
-                # debrief can report cost from data, not estimates.
-                usage = payload.get("usage") or {}
-                output["usage"] = {
-                    "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
-                    "output_tokens": int(usage.get("completion_tokens", 0) or 0),
-                    "model": use_model,
-                }
-                return output
-            except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503):
-                    backoff = min(30.0, 2.0 ** attempt)
-                    time.sleep(backoff)
-                    continue
-                raise AdapterError(f"Mistral API HTTP {e.code}: {e.read().decode()[:400]}") from e
-            except (TimeoutError, OSError) as e:
-                # Socket read timeouts / transient network faults are retryable.
-                if attempt < self.max_retries:
-                    time.sleep(min(30.0, 2.0 ** attempt))
-                    continue
-                raise AdapterError(f"Mistral API timed out at stage {stage!r}: {e}") from e
-            except (KeyError, IndexError) as e:
-                raise AdapterError(f"Unexpected Mistral API response shape: {e}") from e
-        raise AdapterError(f"Mistral API still failing after {self.max_retries} attempts (stage {stage})")
+        content, usage = self.port.complete(system_prompt, user_msg, model)
+        output = self._parse(content, role, stage)
+        # Metering (ADR-008): record actual token usage so the debrief can
+        # report cost from data, not estimates. Ports normalize the shape.
+        output["usage"] = {
+            "input_tokens": usage["input_tokens"],
+            "output_tokens": usage["output_tokens"],
+            "model": usage["model"],
+        }
+        return output
 
     @staticmethod
     def _extract_text(content: Any) -> str:
-        """Normalize message content to plain text.
-
-        Reasoning models return content as a list of typed parts
-        ({"type": "thinking", ...}, {"type": "text", "text": ...});
-        plain models return a string. Keep only the final text parts and
-        discard thinking blocks: gates judge the answer, not the scratchpad.
-        """
-        if isinstance(content, str):
-            return content
-        if isinstance(content, list):
-            return "\n".join(
-                part.get("text", "") for part in content
-                if isinstance(part, dict) and part.get("type") == "text"
-            ).strip()
-        return str(content)
+        return extract_text(content)
 
     @staticmethod
     def _parse(content: str, role: str, stage: str) -> dict[str, Any]:
@@ -232,10 +167,36 @@ class MistralAdapter:
         return output
 
 
+class MistralAdapter(StageAdapter):
+    """The Mistral API adapter, kept as a named class for compatibility.
+
+    Same wire behavior as v0.1-0.4 (chat/completions, Bearer auth, low
+    temperature, exponential backoff, min-interval pacing): it is the
+    OpenAI-compatible transport pointed at the Mistral registry entry.
+    """
+
+    def __init__(self, min_interval_seconds: float = 1.0, max_retries: int = 5):
+        self.api_key = os.environ.get("MISTRAL_API_KEY")
+        if not self.api_key:
+            raise AdapterError(
+                "MISTRAL_API_KEY is not set. Use the mock adapter for dry runs "
+                "(no key required) or export your key."
+            )
+        super().__init__(build_port("mistral", min_interval_seconds, max_retries))
+
+
 def build_adapter(config: dict[str, Any]) -> Any:
+    """Route a mission spec's "adapter" field to an adapter instance.
+
+    Mock needs no key. Every live adapter validates its env-var config
+    (fail fast with a clear message) through its port's registry entry.
+    """
     kind = config.get("adapter", "mock")
     if kind == "mock":
         return MockAdapter(config.get("simulate_failures", []))
-    if kind == "mistral":
-        return MistralAdapter()
-    raise AdapterError(f"Unknown adapter {kind!r}. Valid: 'mock', 'mistral'.")
+    if kind not in ADAPTER_REGISTRY:
+        raise AdapterError(
+            f"Unknown adapter {kind!r}. Valid: {sorted(ADAPTER_REGISTRY)}.")
+    # Fail fast on missing env config before any stage runs.
+    build_port(kind).resolve_config(config.get("model"))
+    return StageAdapter(build_port(kind))
