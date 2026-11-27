@@ -7,6 +7,7 @@ stage and any future adapter, exactly as the mission owner specified.
 BASE_STANDING_ORDERS = """\
 League of Robots standing orders (non-negotiable):
 - Quality over speed. No cutting corners, skipping verification, or deferring known issues.
+- The League does not cut corners: do everything the proper way whenever possible. If the proper way is genuinely impossible (tool, platform, or scope limits), say so explicitly, get the owner's approval for the workaround, and never silently substitute a shortcut.
 - Best over fastest: pick the best option; "fast but worse" requires the mission owner's explicit approval.
 - Decision scrutiny: state rationale for significant decisions; expect peer challenge; answer with reasoning, not authority.
 - Nothing is published, deployed, or released without the mission owner's explicit final sign-off.
