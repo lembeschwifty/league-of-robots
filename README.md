@@ -98,8 +98,15 @@ python -m league_harness.cli run examples/missions/example-mission.json
 # Check that a mission file is valid before running it
 python -m league_harness.cli validate examples/missions/example-mission.json
 
-# Run the automated tests (25 of them)
+# Run the automated tests (41 of them)
 python -m unittest discover -s tests
+
+# Small task? Run the lite profile instead of the full bench
+python -m league_harness.cli run examples/missions/lite-mission.json
+
+# A run got blocked at your gate? Resume where it left off (passed stages
+# are reused, only the unfinished part re-runs; sign-off is always re-asked)
+python -m league_harness.cli run mission.json --resume
 ```
 
 During the run, the program pauses at the final gate. Type `APPROVE` to finish,
@@ -178,8 +185,10 @@ Details for developers, below the plain-language part.
 
 A mission is a JSON file: `name`, `description`, optional `max_iterations`
 (default 3), optional `adapter` (`mock` or `mistral`), optional
-`simulate_failures` (mock adapter testing), and optional `stages`. Omit
-`stages` to use the default pipeline shown in the diagram above.
+`simulate_failures` (mock adapter testing), optional `profile`
+(`full`, the default, or `lite`), and either optional `stages` or a
+`profile` (never both). Omit `stages` and `profile` to use the default
+pipeline shown in the diagram above.
 
 ```json
 {
@@ -290,7 +299,10 @@ Default settings when the mission spec does not say otherwise:
 |---|---|---|
 | `max_iterations` | 3 | retry budget per stage before the mission blocks |
 | `adapter` | `mock` | offline, deterministic; `mistral` for real AI |
-| `MISTRAL_MODEL` | `mistral-large-latest` | only used by the mistral adapter |
+| `profile` | `full` | `lite` for small missions (7 stages) |
+| `context_budget` | 4000 chars | context given to a stage: recent output verbatim, older stages as summaries |
+| stage `model` / mission `model` | none | per-stage model tiering for the mistral adapter |
+| `MISTRAL_MODEL` | `mistral-large-latest` | fallback when no model is set |
 | API pacing | 1 request / second minimum | 429/5xx and socket timeouts retried with backoff |
 
 ## Standing orders (built into every role)
@@ -323,17 +335,48 @@ The short version; full context, options and consequences in
 | ADR-005 | The final-gate role is the generic `owner`, never a named person |
 | ADR-006 | `tools/make_git_repo.py` hand-builds a valid `.git` object store where the git binary is unavailable |
 | ADR-007 | The default pipeline gains a UAT gate (Fry) between QA and release prep, and an always-pass debrief stage after the human gate |
+| ADR-008 | Cost controls: metered token usage per stage and a summed `cost` block; a `lite` profile; per-stage `model` tiering; trimmed stage context under a `context_budget`; `--resume` from the last passed gate |
+
+## Cost controls (v0.3)
+
+The first post-deployment debrief could only *estimate* what a mission cost.
+v0.3 closes that gap and adds controls so the next debrief reports measured,
+smaller numbers:
+
+- **Metering:** every stage output carries a `usage` block (`input_tokens`,
+  `output_tokens`, `model`); `stages.json` ends with a summed `cost` block,
+  and the CLI prints `cost: N LLM calls, X input tokens, Y output tokens`
+  at the end of every run. The debrief reads it from data, not estimates.
+- **Lite profile:** `"profile": "lite"` runs a 7-stage bench for small
+  missions — review absorbs the security checklist, QA absorbs UAT and
+  release checks — every quality verdict still gates before your sign-off.
+- **Model tiering:** a stage (or the whole mission) can set `"model"`, so
+  routine stages can run on a cheap model and judgment stages on a strong
+  one. `MISTRAL_MODEL` stays the fallback.
+- **Context trimming:** only the most recent stage output travels verbatim;
+  earlier stages travel as summaries within a `context_budget` (default
+  4000 chars). Input tokens no longer grow with pipeline length.
+- **Resume:** `--resume` reuses stages that already passed their gate in the
+  same run folder and replays only from the first unfinished stage. Resumed
+  stages are marked `resumed` and don't count as new LLM calls. Your
+  sign-off is never carried over: the final gate always re-asks.
+
+Two process rules from the same review are standing practice, not code:
+run every mission mock-first before any live run, and batch repository
+operations (single-commit pushes, verification by commit SHA plus targeted
+spot-checks).
 
 ## Test suite
 
-Run everything with `python -m unittest discover -s tests` (25 tests, all
-passing against v0.2.0):
+Run everything with `python -m unittest discover -s tests` (41 tests, all
+passing against v0.3.0):
 
 | File | Tests | What it verifies |
 |---|---|---|
 | `tests/test_gates.py` | 8 | each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent `bounce_to`) are rejected |
 | `tests/test_pipeline.py` | 16 | clean runs complete; state files are written; gate failures bounce back and recover; persistent failures block at `max_iterations`; human gate blocks without sign-off and passes with it; mission specs are validated (duplicate stages, path traversal in names); `--adapter` never writes files next to the spec; the default pipeline shape (UAT between QA and release prep, human gate before the debrief, debrief last); the UAT gate bounces to the implementer and recovers; Fry's role is registered; the debrief only runs after sign-off and is recorded; the default pipeline ends with the generic `owner` role at the human gate |
 | `tests/test_cli_eof.py` | 1 | regression: closed stdin at the human gate blocks with exit code 1 and a clear message, no traceback (found in a live run) |
+| `tests/test_cost_controls.py` | 16 | metering: every stage output carries `usage` and `stages.json` ends with a summed `cost` block; profiles: `lite` resolves and runs, unknown profiles and `stages`+`profile` together are rejected; context trimming: recent output verbatim, older stages summarized under the budget, tight budgets drop older stages; resume: passed stages are reused and don't count as new calls, fresh dirs start from scratch, the human gate always re-asks; model tiering: stage and mission `model` reach the adapter |
 
 ## Exit codes
 
@@ -359,6 +402,6 @@ approval.
 ---
 
 *Documentation owner: Robot 1-X, League of Robots. Last verified against
-v0.2.0 (25/25 tests passing, mock and mistral adapters live-tested; test
-table, ADR list, default pipeline and phase picture verified against the
-source on 2026-11-27). Feedback: open an issue in this repository.*
+v0.3.0 (41/41 tests passing, mock and mistral adapters live-tested; test
+table, ADR list, default pipeline, cost controls and phase picture verified
+against the source on 2026-11-27). Feedback: open an issue in this repository.*

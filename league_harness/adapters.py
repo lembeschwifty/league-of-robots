@@ -63,7 +63,8 @@ class MockAdapter:
         self.run_counts: dict[str, int] = {}
 
     def run_stage(self, role: str, system_prompt: str, task: str,
-                  context: dict[str, Any], stage: str) -> dict[str, Any]:
+                  context: dict[str, Any], stage: str,
+                  model: str | None = None) -> dict[str, Any]:
         self.run_counts[stage] = self.run_counts.get(stage, 0) + 1
         failing = (stage in self.simulate_failures
                    and self.run_counts[stage] <= self.simulate_failures[stage])
@@ -78,6 +79,10 @@ class MockAdapter:
             "decisions": [],
             "challenges": [],
             "artifacts": [],
+            # Same usage shape as the mistral adapter so cost accounting is
+            # uniform across dry runs and live runs (metering, ADR-008).
+            "usage": {"input_tokens": 0, "output_tokens": 0,
+                      "model": "mock"},
         }
         return output
 
@@ -115,7 +120,11 @@ class MistralAdapter:
         self._last_call = time.monotonic()
 
     def run_stage(self, role: str, system_prompt: str, task: str,
-                  context: dict[str, Any], stage: str) -> dict[str, Any]:
+                  context: dict[str, Any], stage: str,
+                  model: str | None = None) -> dict[str, Any]:
+        # Per-stage model tiering (ADR-008): a mission can route routine
+        # stages to a cheap model and judgment stages to a stronger one.
+        use_model = model or self.model
         user_msg = (
             f"Mission: {context.get('mission', '(unnamed)')}\n"
             f"Stage: {stage}\n\nPrevious stage outputs:\n"
@@ -123,7 +132,7 @@ class MistralAdapter:
             f"Task:\n{task}\n\n{OUTPUT_CONTRACT}"
         )
         body = json.dumps({
-            "model": self.model,
+            "model": use_model,
             "messages": [
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_msg},
@@ -146,7 +155,16 @@ class MistralAdapter:
                 with urllib.request.urlopen(req, timeout=240) as resp:
                     payload = json.load(resp)
                 content = self._extract_text(payload["choices"][0]["message"].get("content"))
-                return self._parse(content, role, stage)
+                output = self._parse(content, role, stage)
+                # Metering (ADR-008): record actual token usage so the
+                # debrief can report cost from data, not estimates.
+                usage = payload.get("usage") or {}
+                output["usage"] = {
+                    "input_tokens": int(usage.get("prompt_tokens", 0) or 0),
+                    "output_tokens": int(usage.get("completion_tokens", 0) or 0),
+                    "model": use_model,
+                }
+                return output
             except urllib.error.HTTPError as e:
                 if e.code in (429, 500, 502, 503):
                     backoff = min(30.0, 2.0 ** attempt)

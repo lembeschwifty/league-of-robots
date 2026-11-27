@@ -3,6 +3,10 @@
 A mission run is a plain folder you can read: stage outputs as JSON,
 a decision log (ADRs) and a challenge log as Markdown. Keeping state on
 disk (no database) keeps the harness portable and inspectable (ADR-002).
+
+v0.3 (ADR-008): finalize() also writes a metered 'cost' block (LLM calls,
+input/output tokens, summed from the adapters' per-stage usage), so the
+debrief reports cost from data instead of estimates.
 """
 
 import json
@@ -28,6 +32,24 @@ class MissionState:
         if not os.path.exists(self._challenges_path):
             self._append(self._challenges_path, f"# Challenge log - {mission_name}\n")
 
+    def load_previous_stages(self) -> dict[str, list[dict[str, Any]]]:
+        """Read a previous run's stages.json (resume support, ADR-008).
+
+        Returns a mapping stage name -> list of recorded entries (each with
+        its output). Missing or corrupt files resume from scratch: resume
+        must never crash a mission, only fail to optimize it.
+        """
+        try:
+            with open(self._stages_path, encoding="utf-8") as f:
+                meta = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            return {}
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for entry in meta.get("stages", []):
+            if isinstance(entry, dict) and entry.get("stage") and "output" in entry:
+                grouped.setdefault(entry["stage"], []).append(entry)
+        return grouped
+
     def record_stage(self, entry: dict[str, Any]) -> None:
         self.meta["stages"].append(entry)
         with open(self._stages_path, "w", encoding="utf-8") as f:
@@ -49,8 +71,23 @@ class MissionState:
             f"- **Outcome**: {outcome}\n"
         ))
 
+    def cost_summary(self) -> dict[str, Any]:
+        """Sum metered usage across every recorded stage (ADR-008)."""
+        calls = input_tokens = output_tokens = 0
+        for entry in self.meta.get("stages", []):
+            usage = (entry.get("output") or {}).get("usage") or {}
+            if not usage:
+                continue  # adapter failed before metering; count nothing
+            if not entry.get("resumed"):
+                calls += 1
+            input_tokens += int(usage.get("input_tokens", 0) or 0)
+            output_tokens += int(usage.get("output_tokens", 0) or 0)
+        return {"llm_calls": calls, "input_tokens": input_tokens,
+                "output_tokens": output_tokens}
+
     def finalize(self, status: str) -> None:
         self.meta["status"] = status
+        self.meta["cost"] = self.cost_summary()
         self.meta["finished_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
         with open(self._stages_path, "w", encoding="utf-8") as f:
             json.dump(self.meta, f, indent=2)

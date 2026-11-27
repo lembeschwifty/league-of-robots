@@ -1,7 +1,7 @@
 """Command line interface for the League of Robots agent harness.
 
 Usage:
-    python -m league_harness.cli run mission.json [--adapter mock|mistral] [--auto-approve] [--out runs/]
+    python -m league_harness.cli run mission.json [--adapter mock|mistral] [--auto-approve] [--resume] [--out runs/]
     python -m league_harness.cli validate mission.json
 """
 
@@ -44,13 +44,17 @@ def cmd_run(args: argparse.Namespace) -> int:
         return answer.upper() == "APPROVE"
 
     try:
-        pipeline = Pipeline(mission, run_dir, human_gate)
+        pipeline = Pipeline(mission, run_dir, human_gate, resume=args.resume)
     except AdapterError as e:
         print(f"adapter error: {e}", file=sys.stderr)
         return 2
 
     result = pipeline.run()
     print(json.dumps({k: v for k, v in result.items() if k != "output"}, indent=2))
+    cost = pipeline.state.cost_summary()
+    print(f"cost: {cost['llm_calls']} LLM calls, "
+          f"{cost['input_tokens']} input tokens, "
+          f"{cost['output_tokens']} output tokens")
     print(f"run artifacts: {run_dir}")
     return 0 if result["status"] == "complete" else 1
 
@@ -71,6 +75,9 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--adapter", choices=["mock", "mistral"], default=None)
     p_run.add_argument("--auto-approve", action="store_true",
                        help="skip interactive human gates (CI / testing only)")
+    p_run.add_argument("--resume", action="store_true",
+                       help="reuse stages that already passed in this run dir; "
+                            "replay only from the first unfinished stage")
     p_run.add_argument("--out", default="runs")
     p_run.set_defaults(func=cmd_run)
 
