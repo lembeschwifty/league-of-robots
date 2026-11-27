@@ -17,12 +17,12 @@
   <rect x="0" y="0" width="2100" height="880" fill="#0B1120"/>
 
   <!-- Title -->
-  <text x="1050" y="42" text-anchor="middle" font-size="27" font-weight="800" fill="#0F172A" letter-spacing="0.5">THE LEAGUE OF ROBOTS</text>
+  <text x="1050" y="42" text-anchor="middle" font-size="27" font-weight="800" fill="#F8FAFC" letter-spacing="0.5">THE LEAGUE OF ROBOTS</text>
   <text x="1050" y="66" text-anchor="middle" font-size="13" fill="#94A3B8">How the team functions and how a mission gets accomplished</text>
 
   <!-- Lem B. -->
   <rect x="920" y="84" width="260" height="42" rx="21" fill="#F8FAFC" filter="url(#shs)"/>
-  <text x="1050" y="110" text-anchor="middle" font-size="12.5" font-weight="700" fill="#F8FAFC">LEM B. ENTRUSTS THE MISSION</text>
+  <text x="1050" y="110" text-anchor="middle" font-size="12.5" font-weight="700" fill="#0F172A">LEM B. ENTRUSTS THE MISSION</text>
   <line x1="1050" y1="126" x2="1050" y2="142" stroke="#64748B" stroke-width="2.5" marker-end="url(#arr)"/>
 
   <!-- Bender -->
