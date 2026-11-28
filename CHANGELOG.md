@@ -30,6 +30,18 @@ Dates are YYYY-MM-DD.
   the cost controls, streaming, metering and pre-flight probe against a real
   backend. Dry-run verified against the mock adapter (complete, 10 calls,
   usage blocks on every stage).
+- **Testing and verification doc**: `docs/testing.md`, the complete record of
+  how the harness is verified: all 91 tests per suite, test philosophy,
+  verification history by version, live-run validation, CI, and honest
+  limits. Linked from the README.
+
+### Changed
+- Documentation review (Robot 1-X): README stale counts fixed (the "41 tests"
+  quick-start comment and the v0.3.0 verification footer now say 91);
+  ADR-010/ADR-011 added to the ADR table ("eight ADRs" now eleven); exit
+  code 2 documented; the default-pipeline table rejoined (the concurrency
+  note was splitting the table in two); CI and Python-version notes added;
+  `docs/architecture.md` component tree gained `model_ports.py`.
 
 ## [0.5.0] - 2026-11-27
 

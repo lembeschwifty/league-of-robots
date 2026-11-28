@@ -87,7 +87,9 @@ something broken.
 
 ## Trying it yourself
 
-You need Python 3.10 or newer on your computer. That is the only requirement; there is nothing to install.
+You need Python 3.10 or newer on your computer (CI verifies 3.11/3.12/3.13;
+3.10 is past end-of-life, so prefer 3.11+). That is the only requirement; there
+is nothing to install.
 
 Open a terminal in this folder:
 
@@ -98,7 +100,7 @@ python -m league_harness.cli run examples/missions/example-mission.json
 # Check that a mission file is valid before running it
 python -m league_harness.cli validate examples/missions/example-mission.json
 
-# Run the automated tests (41 of them)
+# Run the automated tests (91 of them; CI runs them on every push and PR)
 python -m unittest discover -s tests
 
 # Small task? Run the lite profile instead of the full bench
@@ -339,15 +341,15 @@ fast instead of silently doing nothing.
 | 6 | test | tester | `require_flag` (`tests_passed`) | implementer |
 | 7 | review | reviewer | `require_verdict` (`GO`) | implementer |
 | 8 | security | security | `require_verdict` (`GO`) | implementer |
-
-Stages 7 and 8 share `parallel_group: "audit"` and run **concurrently**
-(ADR-011): one round trip instead of two, gates merged, one shared bounce
-target. Everything else is sequential.
 | 9 | qa | qa | `require_verdict` (`GO`) | architect |
 | 10 | uat | uat (Fry) | `require_verdict` (`GO`) | implementer |
 | 11 | release-prep | devops | none | - |
 | 12 | final-gate | owner | `human` (your typed `APPROVE`) | - |
 | 13 | debrief | supervisor (Bender) | `always` (informational) | - |
+
+Stages 7 and 8 (review and security) share `parallel_group: "audit"` and run
+**concurrently** (ADR-011): one round trip instead of two, gates merged, one
+shared bounce target. Everything else is sequential.
 
 Stages 2-4 are the prototype-first gates (ADR-009), from the mission
 owner's standing order: before any build code is generated, you sign off on
@@ -410,6 +412,8 @@ The short version; full context, options and consequences in
 | ADR-007 | The default pipeline gains a UAT gate (Fry) between QA and release prep, and an always-pass debrief stage after the human gate |
 | ADR-008 | Cost controls: metered token usage per stage and a summed `cost` block; a `lite` profile; per-stage `model` tiering; trimmed stage context under a `context_budget`; `--resume` from the last passed gate |
 | ADR-009 | Prototype-first gates: a required `interfaces` field, plus `interface-signoff` and `prototype-review` owner gates around a `prototype` stage before the implementer, in both profiles |
+| ADR-010 | ModelPort seam: one transport interface with 11 named adapters (cross-platform Phase 1) |
+| ADR-011 | Memory and latency: curated context, streaming transports, parallel audit group |
 
 ## Cost controls (v0.3)
 
@@ -443,7 +447,9 @@ spot-checks).
 ## Test suite
 
 Run everything with `python -m unittest discover -s tests` (91 tests, all
-passing):
+passing). The full testing and verification record (per-suite detail,
+verification history by version, live-run validation, CI, and honest limits)
+is in [docs/testing.md](docs/testing.md):
 
 | File | Tests | What it verifies |
 |---|---|---|
@@ -461,10 +467,13 @@ passing):
 |---|---|
 | 0 | mission complete (every gate passed, including your sign-off, and the debrief was recorded) |
 | 1 | mission blocked: a gate failed without a bounce target, `max_iterations` was exceeded, or sign-off was not given |
+| 2 | invalid mission spec: the mission file failed validation (bad gates, duplicate stages, unknown roles, missing `interfaces`); the CLI prints a clean error instead of a traceback |
 
 ## Architecture and history
 
-- `docs/architecture.md` - component layout and the eight ADRs
+- `docs/architecture.md` - component layout and the eleven ADRs
+- `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
+- `.github/workflows/tests.yml` - CI: the full test suite on every push and pull request (Python 3.11/3.12/3.13)
 - `docs/phases.md` - the League's mission phases, with the phase picture (`docs/phases-diagram.svg`, light and dark variants)
 - `docs/session-log-2026-11-26.md` - the full record of the founding session
 - `tools/make_git_repo.py` - stdlib fallback that hand-builds a valid `.git`
@@ -479,6 +488,6 @@ approval.
 ---
 
 *Documentation owner: Robot 1-X, League of Robots. Last verified against
-v0.3.0 (41/41 tests passing, mock and mistral adapters live-tested; test
-table, ADR list, default pipeline, cost controls and phase picture verified
-against the source on 2026-11-27). Feedback: open an issue in this repository.*
+v0.5.0 + Unreleased (91/91 tests passing; test table, ADR list, default
+pipeline, cost controls, CI and the new testing record verified against
+the source on 2026-11-27). Feedback: open an issue in this repository.*

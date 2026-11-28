@@ -1,0 +1,128 @@
+# Testing and verification
+
+This page is the complete record of how the harness itself is tested and
+verified: the automated suites, the live-run validation, the CI, and the
+honest limits of each. The README carries the short test table; this page
+carries the detail and the history.
+
+Diataxis job of this page: **reference + explanation** (what is tested, and
+why it is tested that way). It travels with the code and is reviewed like
+code.
+
+## How to run the tests
+
+```bash
+python -m unittest discover -s tests        # all 91 tests, offline, no keys
+python -m unittest tests.test_gates -v      # a single suite, verbose
+```
+
+Nothing here needs an API key or a network connection: unit and integration
+tests run against the deterministic mock adapter or a local stub HTTP
+server, so the full suite runs in CI and on a plane.
+
+## The test suites (91 tests, all passing)
+
+The suite is pure standard-library `unittest` (ADR-002): zero dependencies,
+nothing to install, deterministic. Each file targets one layer of the
+harness:
+
+| File | Tests | Layer | What it verifies |
+|---|---|---|---|
+| `tests/test_gates.py` | 8 | gates | Every gate type passes and fails correctly: `always` passes unconditionally; `require_verdict` is case-insensitive on `GO` and fails on `NO-GO` or a missing verdict; `require_flag` checks the named boolean; a `human` gate without a prompt is a config error. Bad configs are rejected up front: unknown gate types, and `bounce_to` targets that do not exist as stages. |
+| `tests/test_pipeline.py` | 16 | orchestrator | Clean runs complete and write the paper trail (`stages.json`, `decisions.md`, `challenges.md`); a gate failure bounces to its target and recovers; persistent failures block at `max_iterations` instead of shipping; human gates block without sign-off (now at `interface-signoff`, the first owner gate) and pass with it; mission specs are validated (missing fields, duplicate stage names, unknown roles, path traversal in mission names); the CLI `--adapter` override never writes files next to the mission spec (regression); the default pipeline shape is pinned: UAT between QA and release-prep, human gate before the debrief, debrief last, UAT NO-GO bounces to the implementer and recovers, Fry's role registered, the final-gate role is the generic `owner`. |
+| `tests/test_cli_eof.py` | 1 | CLI (subprocess) | Regression from a live run: closed stdin at the human gate (scripted/CI runs) must block with exit code 1 and a clear message, never an EOFError traceback. Runs the real CLI as a subprocess with stdin closed. |
+| `tests/test_cost_controls.py` | 16 | cost controls (ADR-008) | Metering: every stage output carries a `usage` block and `stages.json` ends with a summed `cost` block. Profiles: `lite` resolves and runs; unknown profiles and `stages`+`profile` together are rejected. Context trimming: the most recent output travels verbatim, older stages are summarized under the `context_budget`, tight budgets drop the oldest stages first. Resume: passed stages are reused and excluded from the new-call count, fresh directories start from scratch, the human gate always re-asks. Model tiering: stage- and mission-level `model` reach the adapter. |
+| `tests/test_model_ports.py` | 22 | transport seam (ADR-010) | The 11-adapter registry and its open-source/local designations; fail-fast env config validation at build time; every wire format's request shape, auth and usage parsing exercised against a local stub HTTP server (no network); retry-on-429 with backoff; reasoning-model content normalization; lenient JSON parsing; CLI `--adapter` routing for all 11 names. |
+| `tests/test_prototype_gates.py` | 13 | prototype-first gates (ADR-009) | The required `interfaces` field and its validation (missing, empty, duplicates, bad values rejected); gate order in both profiles; both owner gates block without approval; the `{interfaces}` prompt placeholder is filled from the spec; the example specs are valid. |
+| `tests/test_memory_speed.py` | 15 | memory & latency (ADR-011) | Streaming: SSE and NDJSON transports assemble text and usage; the output cap (`LEAGUE_MAX_OUTPUT_CHARS`) stops reading mid-stream; the 2s local pre-flight probe fails fast on a dead endpoint. Parallel groups: `parallel_group` stages run concurrently with merged gate failures and shared bounce target, with up-front validation (no human gates in a group, no singletons, one bounce target). Curated context: paper-trail fields are dropped, strings clamped, lists capped, compact prompt serialization. The shorter verdict-role output contract. Incremental `stages.jsonl` paper trail with resume fallback to the jsonl. |
+
+## How the suites are built (and why)
+
+- **Mock-first, no network.** The default `mock` adapter is deterministic and
+  offline; its `simulate_failures` field injects gate failures so
+  bounce-back routing is tested without paying for or depending on a live
+  model. The live adapters' HTTP behavior is tested against a stub server
+  that speaks each wire format locally.
+- **Independent fixtures.** Test missions are written independently of the
+  code under test's assumptions (a League-wide lesson: a matching bug in
+  code and fixture hides itself).
+- **Regressions pin live-run findings.** When a live mission surfaces a
+  real bug, it gets a regression test before the fix is called done:
+  the closed-stdin EOF crash (`test_cli_eof.py`) and the generic `owner`
+  role pin are the two examples so far.
+- **Behavior is pinned by shape tests.** The default pipeline's stage order,
+  gate types and bounce targets are pinned by tests, so a well-meaning edit
+  that silently reorders quality gates fails the suite.
+- **Honest failures stay honest.** When a test expectation was wrong and the
+  code right (resume legitimately re-asking the final gate costs 2 calls,
+  not 1), the expectation was fixed and the behavior documented, not the
+  reverse.
+
+## Verification history by version
+
+| Version | Tests | What was newly verified |
+|---|---|---|
+| v0.1.0 (2026-11-26) | 20 | The founding suite: gates, pipeline routing, block/recover behavior, spec validation, mock adapter determinism, paper trail, paced Mistral adapter. |
+| v0.1.1 (2026-11-26) | 21 | Regression pin: the final-gate role is the generic `owner`, never a person's name. |
+| v0.2.0 (2026-11-27) | 25 | UAT stage (Fry) between QA and release-prep, its bounce-to-implementer recovery, the debrief stage running only after sign-off, pipeline shape pins. |
+| v0.3.0 (2026-11-27) | 41 | Cost controls (ADR-008): metering, `lite` profile, model tiering, context trimming, `--resume`; 16 new tests. |
+| v0.4.0 (2026-11-27) | 54 | Prototype-first gates (ADR-009): required `interfaces` field, gate order, prompt substitution; 13 new tests; existing suites updated for the new first-human-gate position. |
+| ModelPort seam (2026-11-27) | 76 | The 11-adapter transport seam (ADR-010) against a stub HTTP server: request shapes, auth, retries, normalization; 22 new tests. |
+| v0.5.0 (2026-11-27) | 91 | Memory and latency (ADR-011): streaming, output cap, pre-flight probe, parallel audit group, curated context, incremental paper trail; 15 new tests. |
+
+## Live-run validation
+
+Unit tests prove the mechanics; live runs prove the harness with real
+models. The harness has been exercised end to end with the Mistral adapter
+(`mistral-small-latest`) several times:
+
+- A **completed live run** issued genuine NO-GOs from the reviewer (twice),
+  both of which bounced to the implementer with findings before a GO: the
+  gates judge real output, they are not rubber stamps.
+- A **blocked live run** was kept and its cost analyzed: an ambiguous gate
+  flag definition made the tester honestly report `tests_passed=false`,
+  and the gate correctly bounced three times and blocked. The lesson (define
+  gate flags explicitly in stage tasks) is baked into the example mission
+  and the README.
+- **Real bugs found in live runs and fixed with regression tests:**
+  the closed-stdin EOF crash at the human gate; reasoning models returning
+  content lists (now normalized); socket read timeouts (now retried with
+  backoff).
+- A **full real mission** (the League Image Decoder v0.1, 36/36 tests of
+  its own) ran through the entire pipeline with genuinely reasoning roles,
+  caught two real bugs along the way, and stopped correctly at the human
+  gate until sign-off.
+- `examples/missions/live-validation.json` is a deliberately tiny
+  lite-profile mission sized for ~$0.01-0.05 of API spend, for validating
+  cost controls, streaming, metering and the pre-flight probe against any
+  real backend before committing to a bigger run.
+
+## Continuous integration
+
+`.github/workflows/tests.yml` runs the full unittest suite on every push to
+`main` and every pull request, on a Python 3.11/3.12/3.13 matrix
+(`fail-fast: false` so all versions report), on free GitHub-hosted runners:
+no new dependencies, no paid services, keeping the zero-infra posture.
+Python 3.10 is excluded from CI (EOL October 2026).
+
+## Honest limits
+
+- The mock adapter exercises the pipeline, gates and paper trail, but its
+  stage outputs are placeholders: it does not design, build or judge
+  anything.
+- Of the live adapters, only `mistral` has been validated against a real
+  backend. The other nine (anthropic, google, ollama, openai-compat,
+  openclaw, qwen, deepseek, glm, kimi) are verified against local stub
+  servers, not live providers.
+- Live-run cost figures are metered since v0.3.0, but the mock reports zero
+  usage: dry-run cost is always $0 by construction, not by measurement.
+- The first CI run's status must be confirmed in the repository's Actions
+  tab; the GitHub integration used to push does not expose workflow-run
+  status.
+
+---
+
+*Documentation owner: Robot 1-X, League of Robots. Last verified against
+the repo at v0.5.0 + Unreleased (91/91 tests passing; README test table,
+CHANGELOG, ADR-010/011 and the workflow file checked against the source on
+2026-11-27). Feedback: open an issue in this repository.*

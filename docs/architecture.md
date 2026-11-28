@@ -5,7 +5,8 @@
 ```
 league_harness/
   agents.py    – role registry; every role's system prompt with standing orders embedded
-  adapters.py  – LLM backends: MockAdapter (offline, deterministic) and MistralAdapter
+  model_ports.py – transport seam (ADR-010): the 11-adapter registry, per-family ports, pacing, backoff, streaming, usage metering
+  adapters.py  – the shared StageAdapter: stage prompt, output contract, lenient JSON parsing over any registered port (incl. MockAdapter and MistralAdapter)
   gates.py     – declarative gate rules: always / require_flag / require_verdict / human
   pipeline.py  – orchestrator: sequences stages, enforces gates, bounces failures
   state.py     – on-disk mission state: stages.json, decisions.md, challenges.md
