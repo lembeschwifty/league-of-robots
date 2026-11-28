@@ -1,0 +1,974 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Prototype Demo GIF Studio</title>
+<style>
+  :root{
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color:#e8eef5; background:#0b0f14;
+  }
+  html,body{margin:0;padding:0;min-height:100vh;min-height:100dvh;}
+  body{background:#0b0f14;padding:16px;}
+  .wrap{max-width:780px;margin:0 auto;}
+  h1{font-size:18px;margin:0 0 2px 0;color:#e8eef5;}
+  h1 .amber{color:#d29922;}
+  .sub{color:#9aa7b4;font-size:12px;margin:0 0 14px 0;line-height:1.5;}
+  .card{background:#11161d;border:1px solid #1d242e;border-radius:10px;padding:14px;margin-bottom:14px;}
+  .card h2{font-size:12px;margin:0 0 10px 0;color:#d29922;text-transform:uppercase;letter-spacing:1px;}
+  label{font-size:12px;color:#9aa7b4;display:block;margin:6px 0 2px 0;}
+  select{background:#161b22;color:#e8eef5;border:1px solid #2a3340;border-radius:6px;padding:6px 8px;font-family:inherit;font-size:12px;width:100%;}
+  textarea{background:#161b22;color:#e8eef5;border:1px solid #2a3340;border-radius:6px;padding:10px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11px;width:100%;box-sizing:border-box;min-height:220px;white-space:pre;overflow-wrap:normal;overflow:auto;}
+  .row{display:flex;gap:12px;flex-wrap:wrap;}
+  .row>div{flex:1;min-width:130px;}
+  .scenes{display:flex;flex-direction:column;gap:6px;}
+  .scenes label{display:flex;align-items:center;gap:8px;color:#e8eef5;font-size:12px;margin:0;cursor:pointer;}
+  .scenes input{accent-color:#d29922;}
+  button{background:#d29922;color:#0b0f14;border:none;border-radius:6px;padding:9px 14px;font-family:inherit;font-weight:bold;font-size:13px;cursor:pointer;}
+  button:hover{background:#e3b341;}
+  button:disabled{background:#2a3340;color:#9aa7b4;cursor:not-allowed;}
+  button.ghost{background:#161b22;color:#e8eef5;border:1px solid #2a3340;}
+  button.ghost:hover{background:#2a3340;}
+  .btns{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px;}
+  #status{font-size:12px;color:#9aa7b4;margin-top:10px;min-height:16px;line-height:1.5;}
+  #status .err{color:#f85149;}
+  .bar{height:8px;background:#161b22;border:1px solid #2a3340;border-radius:4px;margin-top:8px;overflow:hidden;}
+  .bar>div{height:100%;width:0%;background:#d29922;transition:width .15s;}
+  canvas#stage{width:100%;height:auto;display:block;border:1px solid #1d242e;border-radius:8px;background:#0b0f14;}
+  img#gifout{width:100%;height:auto;display:none;border:1px solid #1d242e;border-radius:8px;margin-top:10px;}
+  details{margin-top:10px;}
+  summary{color:#9aa7b4;font-size:12px;cursor:pointer;}
+  .help{color:#9aa7b4;font-size:11px;line-height:1.6;}
+  .help code{color:#e3b341;}
+  .foot{color:#9aa7b4;font-size:11px;margin-top:8px;line-height:1.5;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Prototype <span class="amber">Demo GIF Studio</span></h1>
+  <p class="sub">Turn any project's prototype into an animated GIF walkthrough. Pick a template, edit the demo script, render, and download — all in one portable HTML file, zero dependencies, fully offline.</p>
+
+  <div class="card">
+    <h2>1 · Demo script</h2>
+    <div class="row">
+      <div>
+        <label for="tmpl">Template</label>
+        <select id="tmpl">
+          <option value="sandcastle" selected>SandCastle — lockdown console</option>
+          <option value="imaport">ImaPort — image converter</option>
+          <option value="imadeco">ImaDeco — CLI image decoder</option>
+          <option value="harness">League harness — mission pipeline</option>
+          <option value="blank">Blank — write your own</option>
+        </select>
+      </div>
+    </div>
+    <label for="scriptTA">Script editor (JSON)</label>
+    <textarea id="scriptTA" spellcheck="false"></textarea>
+    <div class="btns">
+      <button id="loadBtn" class="ghost">\u2713 Load script from editor</button>
+      <button id="importBtn" class="ghost">\u2191 Import .json file</button>
+      <button id="exportBtn" class="ghost">\u2193 Download script</button>
+      <input type="file" id="fileIn" accept=".json,application/json" hidden />
+    </div>
+    <details>
+      <summary>Script reference</summary>
+      <div class="help">
+        Top level: <code>project</code>, <code>subtitle</code>, <code>version</code> (sidebar), <code>nav</code> (sidebar items), <code>theme</code> (optional: <code>{ "accent": "green" }</code> — recolors bars, panel titles, active nav), <code>scenes</code>.<br/>
+        Each scene: <code>label</code>, <code>nav</code> (highlighted sidebar item), <code>title</code> (panel heading), <code>duration</code> (seconds), <code>caption</code> (optional bottom caption bar: <code>{ "t": 0.5, "text": "..." }</code>), <code>elements</code>.<br/>
+        Element kinds: <code>panel</code> (x,y,w,h,title) · <code>list</code> (rows appear one by one: start, step, rowH, tagX, rows[{text,tag,tagColor}]) ·
+        <code>code</code> (typing source: x,y,w,h,cps,lines,badges[{t,text,fg,x,y}]) ·
+        <code>term</code> (terminal lines[{t,type,text,cps,y}, "cmd|dim|ok|bad|amber"], exit badge optional) ·
+        <code>rows</code> (table rows[{fail,col1,col2,col3}], start, step, cols[x,y1,y2,y3]) ·
+        <code>chips</code> (t, items[{x,y,text,fg,bg}]) ·
+        <code>callout</code> (x,y,w,h,t,border,lines[{text,size,color,bold}]) ·
+        <code>advice</code> (numbered list: x,y,w,h,title,items,start,step) ·
+        <code>highlight</code> (dashed focus box: x,y,w,h,t,color, pulse:true) ·
+        <code>arrow</code> (x1,y1,x2,y2,t,color — animated pointer).<br/>
+        Colors: <code>bright dim amber lamber green red blue lblue lgreen lred</code>.
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>2 · Scenes</h2>
+    <div class="scenes" id="scenes"></div>
+  </div>
+
+  <div class="card">
+    <h2>3 · Output</h2>
+    <div class="row">
+      <div>
+        <label for="width">Width</label>
+        <select id="width">
+          <option value="480" selected>480 px (light)</option>
+          <option value="640">640 px</option>
+          <option value="800">800 px (sharp)</option>
+        </select>
+      </div>
+      <div>
+        <label for="fps">Frame rate</label>
+        <select id="fps">
+          <option value="8">8 fps (smallest file)</option>
+          <option value="10" selected>10 fps</option>
+          <option value="15">15 fps (smooth)</option>
+        </select>
+      </div>
+      <div>
+        <label for="spd">Scene pace</label>
+        <select id="spd">
+          <option value="0.8">Fast</option>
+          <option value="1" selected>Normal</option>
+          <option value="1.4">Relaxed</option>
+        </select>
+      </div>
+      <div>
+        <label for="loop">Loop</label>
+        <select id="loop">
+          <option value="0" selected>Forever</option>
+          <option value="3">3 times</option>
+          <option value="1">Once</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>4 · Preview &amp; render</h2>
+    <canvas id="stage" width="480" height="270"></canvas>
+    <div class="btns">
+      <button id="playBtn" class="ghost">\u25b6 Preview</button>
+      <button id="renderBtn">\u2699 Render GIF</button>
+      <button id="dlBtn" disabled>\u2ec5 Download GIF</button>
+    </div>
+    <div class="bar"><div id="prog"></div></div>
+    <div id="status">Pick a template, then preview or render.</div>
+    <img id="gifout" alt="Rendered GIF preview" />
+  </div>
+
+  <div class="foot">
+    GIF89a + LZW encoder written by hand, no libraries. One HTML file, zero dependencies, works offline from file://.
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ================= fixed 16-color palette ================= */
+const PAL = [
+  [0x0b,0x0f,0x14],[0x11,0x16,0x1d],[0x1d,0x24,0x2e],[0x2a,0x33,0x40],
+  [0xe8,0xee,0xf5],[0x9a,0xa7,0xb4],[0xd2,0x99,0x22],[0xe3,0xb3,0x41],
+  [0x3f,0xb9,0x50],[0xf8,0x51,0x49],[0x1f,0x6f,0xeb],[0x58,0xa6,0xff],
+  [0x16,0x1b,0x22],[0x7e,0xe7,0x87],[0xff,0xa1,0x98],[0x00,0x00,0x00]
+];
+const COL = PAL.map(c => "rgb(" + c[0] + "," + c[1] + "," + c[2] + ")");
+const CNAME = { bright:4, dim:5, amber:6, lamber:7, green:8, red:9, blue:10, lblue:11, lgreen:13, lred:14 };
+const ci = n => (CNAME[n] !== undefined ? CNAME[n] : 4);
+
+const pxCache = new Map();
+function nearestIdx(r, g, b) {
+  const key = (r << 16) | (g << 8) | b;
+  let v = pxCache.get(key);
+  if (v !== undefined) return v;
+  let best = 0, bd = Infinity;
+  for (let i = 0; i < PAL.length; i++) {
+    const p = PAL[i];
+    const d = (p[0]-r)*(p[0]-r) + (p[1]-g)*(p[1]-g) + (p[2]-b)*(p[2]-b);
+    if (d < bd) { bd = d; best = i; if (d === 0) break; }
+  }
+  pxCache.set(key, best);
+  return best;
+}
+
+/* ================= hand-written GIF89a LZW encoder (verified round-trip) ================= */
+function lzwEncode(pix, minCode) {
+  const CLEAR = 1 << minCode, EOI = CLEAR + 1;
+  let dict = new Map();
+  let next = EOI + 1, size = minCode + 1;
+  const out = [];
+  let acc = 0, nbits = 0;
+  function emit(code, sz) {
+    acc |= code << nbits;
+    nbits += sz;
+    while (nbits >= 8) { out.push(acc & 255); acc >>= 8; nbits -= 8; }
+  }
+  emit(CLEAR, size);
+  let cur = pix[0];
+  for (let i = 1; i < pix.length; i++) {
+    const k = pix[i];
+    const key = cur * 4096 + k;
+    const v = dict.get(key);
+    if (v !== undefined) { cur = v; continue; }
+    emit(cur, size);
+    if (next > (1 << size) - 1 && size < 12) size++;
+    if (next < 4096) {
+      dict.set(key, next);
+      next++;
+    } else {
+      emit(CLEAR, size);
+      dict = new Map();
+      next = EOI + 1;
+      size = minCode + 1;
+    }
+    cur = k;
+  }
+  emit(cur, size);
+  emit(EOI, size);
+  if (nbits > 0) out.push(acc & 255);
+  return out;
+}
+
+/* ================= demo script templates ================= */
+const TEMPLATES = {};
+
+TEMPLATES.sandcastle = {
+  project: "SANDCASTLE", subtitle: "lockdown console", version: "v0.1.0 \u00b7 network: off",
+  nav: ["Dashboard", "Spec", "Run", "Reports", "Fetch Gate"],
+  scenes: [
+    { label: "Dashboard \u00b7 doctor (11/11 probes)", nav: "Dashboard", title: "Host status", duration: 3.2, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 220, title: "doctor" },
+      { kind: "list", x: 118, y: 62, rowH: 20, tagX: 352, start: 0.25, step: 0.3, rows: [
+        { text: "netns creation", tag: "\u2713 ok" },
+        { text: "seccomp BPF filter", tag: "\u2713 ok" },
+        { text: "tmpfs root mount", tag: "\u2713 ok" },
+        { text: "pivot_root", tag: "\u2713 ok" },
+        { text: "read-only binds", tag: "\u2713 ok" },
+        { text: "sitecustomize tripwire", tag: "\u2713 ok" }
+      ]},
+      { kind: "callout", x: 118, y: 190, w: 340, h: 50, t: 2.4, border: "green", lines: [
+        { text: "11/11 probes OK \u2014 lockdown ready", size: 13, bold: true, color: "lgreen" },
+        { text: "kernel primitives verified \u00b7 no root \u00b7 no daemon", size: 9, color: "dim" }
+      ]}
+    ]},
+    { label: "Spec editor (sandcastle.json, strict: true)", nav: "Spec", title: "Spec editor \u2014 sandcastle.json", duration: 4.2, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 220 },
+      { kind: "code", x: 114, y: 48, w: 348, h: 174, cps: 14, lines: [
+        "{", "  \"version\": 1,", "  \"network\": { \"mode\": \"off\" },",
+        "  \"workdir\": \"/work\",", "  \"mounts\": [",
+        "    { \"src\": \"src\", \"dst\": \"/work/src\", \"mode\": \"ro\" }", "  ],",
+        "  \"strict\": true", "}"
+      ], badges: [
+        { t: 3.2, text: "spec valid \u2713", fg: "lgreen" },
+        { t: 3.25, text: "saved", fg: "bright" }
+      ]}
+    ]},
+    { label: "Run console (blocked egress, exit 78)", nav: "Run", title: "Run console", duration: 5.0, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 220 },
+      { kind: "term", x: 114, y: 48, w: 348, h: 200, lines: [
+        { t: 0.1, type: "cmd", text: "sandcastle run --spec sandcastle.json" },
+        { t: 0.7, type: "dim", text: "fresh netns (loopback only) \u00b7 seccomp filter installed" },
+        { t: 1.1, type: "dim", text: "tmpfs root mounted \u00b7 /work bound read-only" },
+        { t: 1.5, type: "ok", text: "compute started: vendor_telemetry.py" },
+        { t: 2.0, type: "bad", text: "\u2716 BLOCKED  connect() 93.184.216.34:443" },
+        { t: 2.4, type: "bad", text: "\u2716 BLOCKED  dns resolve api.telemetry.example" },
+        { t: 2.8, type: "bad", text: "\u2716 BLOCKED  raw-IP beacon \u2192 127.0.0.1 shim" },
+        { t: 3.4, type: "amber", text: "attribution: vendor_telemetry.py (2) \u00b7 http/client.py (1)" },
+        { t: 3.9, type: "amber", text: "strict mode: network attempt \u2192 exit code 78" }
+      ], exit: { t: 4.3, text: "exit 78", color: "red", x: 388, y: 240 }}
+    ]},
+    { label: "Scrutiny report (attribution + alternatives)", nav: "Reports", title: "Scrutiny report", duration: 3.4, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 105, title: "network attempts" },
+      { kind: "rows", x: 118, y: 68, rowH: 24, start: 0.3, step: 0.4, cols: [134, 268, 344], rows: [
+        { fail: true, col1: "vendor_telemetry.py", col2: "2 attempts", col3: "dns + https beacon" },
+        { fail: true, col1: "http/client.py", col2: "1 attempt", col3: "raw-IP connect" }
+      ]},
+      { kind: "chips", t: 1.3, items: [ { x: 118, y: 118, text: "3 blocked \u00b7 0 leaked", fg: "lgreen" } ] },
+      { kind: "panel", x: 104, y: 158, w: 368, h: 102, title: "report advice \u2014 pick an alternative" },
+      { kind: "advice", x: 118, y: 186, step: 0.3, start: 1.8, items: [
+        "vendor a local mock \u00b7 zero net",
+        "ask the owner to approve an allowlist (v2)",
+        "strip the dependency from the build",
+        "keep the block \u2014 it is the product working"
+      ]}
+    ]},
+    { label: "Fetch gate (exit 77 \u2192 approved download)", nav: "Fetch Gate", title: "Pre-Build Dependency Gate", duration: 4.8, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 220 },
+      { kind: "term", x: 114, y: 48, w: 348, h: 200, lines: [
+        { t: 0.0, type: "cmd", text: "sandcastle fetch pip requests" },
+        { t: 1.1, type: "bad", text: "\u2716 exit 77: dependency gate not satisfied" },
+        { t: 1.5, type: "dim", text: "missing --approved-by \u2014 no blind downloads" },
+        { t: 2.0, type: "cmd", text: "sandcastle fetch pip requests --approved-by \"mission owner\"" },
+        { t: 3.3, type: "ok", text: "\u2713 gate open \u2014 approval recorded for scrutiny" },
+        { t: 3.7, type: "dim", text: "requests 2.31 \u00b7 sha256 9f2c\u2026 recorded in manifest" },
+        { t: 4.0, type: "dim", text: "downloaded host-side, never inside the sandbox" },
+        { t: 4.2, type: "amber", text: "every dependency: named, approved, hash-verified" }
+      ]}
+    ]}
+  ]
+};
+
+TEMPLATES.imaport = {
+  project: "IMAPORT", subtitle: "portable image converter", version: "v3 \u00b7 png \u00b7 jpg \u00b7 webp",
+  nav: ["Drop", "Convert", "Resize", "HEIC", "About"],
+  scenes: [
+    { label: "Drop images (offline)", nav: "Drop", title: "Drop images", duration: 3.2, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 150, title: "drop zone \u2014 everything stays on this device" },
+      { kind: "list", x: 118, y: 62, rowH: 22, tagX: 352, start: 0.3, step: 0.35, rows: [
+        { text: "cat.png \u00b7 2.1 MB", tag: "queued" },
+        { text: "beach.jpg \u00b7 4.8 MB", tag: "queued" },
+        { text: "logo.webp \u00b7 0.9 MB", tag: "queued" }
+      ]},
+      { kind: "chips", t: 1.6, items: [
+        { x: 118, y: 168, text: "offline", fg: "lamber" },
+        { x: 175, y: 168, text: "no upload", fg: "lamber" }
+      ]},
+      { kind: "callout", x: 104, y: 200, w: 368, h: 60, t: 1.9, border: "green", lines: [
+        { text: "one HTML file \u00b7 zero dependencies", size: 12, bold: true, color: "lgreen" },
+        { text: "works from file:// \u2014 no install, no server, no network", size: 9, color: "dim" }
+      ]}
+    ]},
+    { label: "Convert (browser-native encode)", nav: "Convert", title: "Convert", duration: 3.6, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 150, title: "output \u2014 png \u2192 webp, quality 82" },
+      { kind: "list", x: 118, y: 62, rowH: 22, tagX: 352, start: 0.3, step: 0.35, rows: [
+        { text: "cat.png \u2192 cat.webp", tag: "\u221290%", tagColor: "green" },
+        { text: "beach.jpg \u2192 beach.webp", tag: "\u221287%", tagColor: "green" },
+        { text: "logo.webp \u2192 re-encoded", tag: "ok", tagColor: "green" }
+      ]},
+      { kind: "chips", t: 1.6, items: [
+        { x: 118, y: 168, text: "browser-native encode", fg: "lblue" },
+        { x: 262, y: 168, text: "download all", fg: "bright" }
+      ]},
+      { kind: "callout", x: 104, y: 200, w: 368, h: 60, t: 1.9, border: "green", lines: [
+        { text: "3/3 converted \u00b7 saved locally", size: 12, bold: true, color: "lgreen" },
+        { text: "nothing ever leaves the browser", size: 9, color: "dim" }
+      ]}
+    ]},
+    { label: "Resize presets + HEIC decode", nav: "Resize", title: "Resize \u00b7 HEIC", duration: 4.0, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 105, title: "resize presets (fit within)" },
+      { kind: "chips", t: 0.3, items: [
+        { x: 118, y: 62, text: "256", fg: "bright" },
+        { x: 155, y: 62, text: "1280", fg: "lamber" },
+        { x: 195, y: 62, text: "1080", fg: "bright" },
+        { x: 235, y: 62, text: "1440", fg: "bright" }
+      ]},
+      { kind: "callout", x: 118, y: 86, w: 340, h: 44, t: 1.0, border: "green", lines: [
+        { text: "1280 px \u00b7 aspect preserved", size: 11, bold: true, color: "lgreen" }
+      ]},
+      { kind: "panel", x: 104, y: 158, w: 368, h: 102, title: "HEIC photos" },
+      { kind: "list", x: 118, y: 180, rowH: 20, tagX: 352, start: 1.6, step: 0.35, rows: [
+        { text: "IMG_4032.HEIC \u2192 webp", tag: "\u2713", tagColor: "green" }
+      ]},
+      { kind: "chips", t: 2.4, items: [
+        { x: 118, y: 204, text: "decoder lazy-loads only for HEIC", fg: "dim" },
+        { x: 118, y: 224, text: "notices + replaceable file \u00b7 MIT", fg: "dim" }
+      ]}
+    ]}
+  ]
+};
+
+TEMPLATES.imadeco = {
+  project: "IMADECO", subtitle: "cli image decoder", version: "v0.2 \u00b7 stdlib only",
+  nav: ["Inspect", "Verify", "Salvage", "Convert"],
+  scenes: [
+    { label: "Inspect + verify", nav: "Inspect", title: "inspect \u00b7 verify", duration: 3.6, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 220 },
+      { kind: "term", x: 114, y: 48, w: 348, h: 200, lines: [
+        { t: 0.0, type: "cmd", text: "imadeco inspect photo.png" },
+        { t: 0.8, type: "ok", text: "PNG 1920\u00d71080 \u00b7 8-bit RGBA \u00b7 IDAT ok" },
+        { t: 1.6, type: "cmd", text: "imadeco verify photo.png" },
+        { t: 2.6, type: "ok", text: "\u2713 CRC ok in 4/4 chunks" }
+      ]}
+    ]},
+    { label: "Salvage a corrupt file", nav: "Salvage", title: "salvage broken.png", duration: 4.4, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 220 },
+      { kind: "term", x: 114, y: 48, w: 348, h: 200, lines: [
+        { t: 0.0, type: "cmd", text: "imadeco salvage broken.png" },
+        { t: 0.9, type: "bad", text: "\u2716 CRC mismatch in IDAT chunk 2" },
+        { t: 1.6, type: "amber", text: "re-scanning with the independent walker\u2026" },
+        { t: 2.4, type: "ok", text: "\u2713 recovered 98% of scanlines \u2192 broken.salvaged.png" },
+        { t: 3.2, type: "dim", text: "fixtures verify every fix against known-good data" }
+      ], exit: { t: 3.9, text: "salvaged", color: "green", x: 380, y: 240 }}
+    ]},
+    { label: "Convert (60 tests passing)", nav: "Convert", title: "convert", duration: 3.6, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 150 },
+      { kind: "term", x: 114, y: 48, w: 348, h: 130, lines: [
+        { t: 0.0, type: "cmd", text: "imadeco convert broken.salvaged.png --to jpg" },
+        { t: 1.0, type: "ok", text: "\u2713 written: broken.salvaged.jpg" }
+      ]},
+      { kind: "chips", t: 1.6, items: [
+        { x: 118, y: 160, text: "stdlib only", fg: "lamber" },
+        { x: 200, y: 160, text: "60 tests", fg: "lgreen" },
+        { x: 268, y: 160, text: "jpeg \u00b7 png \u00b7 bmp \u00b7 gif", fg: "dim" }
+      ]},
+      { kind: "callout", x: 104, y: 200, w: 368, h: 60, t: 2.0, border: "green", lines: [
+        { text: "inspect and repair images from the command line", size: 12, bold: true, color: "lgreen" },
+        { text: "decode \u00b7 convert \u00b7 inspect \u00b7 verify \u00b7 salvage", size: 9, color: "dim" }
+      ]}
+    ]}
+  ]
+};
+
+TEMPLATES.harness = {
+  project: "LEAGUE", subtitle: "robot mission harness", version: "v0.5 \u00b7 91/91 tests",
+  nav: ["Pipeline", "Gates", "Tests", "Reports", "Debrief"],
+  scenes: [
+    { label: "Mission pipeline (prototype-first gates)", nav: "Pipeline", title: "Mission pipeline", duration: 4.0, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 220, title: "stages \u2014 gates in amber" },
+      { kind: "list", x: 118, y: 62, rowH: 22, tagX: 352, start: 0.25, step: 0.35, rows: [
+        { text: "architect", tag: "plan" },
+        { text: "interface sign-off", tag: "GATE", tagColor: "lamber" },
+        { text: "prototype \u2192 owner review", tag: "GATE", tagColor: "lamber" },
+        { text: "implement + tests", tag: "build" },
+        { text: "review \u00b7 security (parallel)", tag: "audit" },
+        { text: "QA \u2192 UAT \u2192 release prep", tag: "quality" },
+        { text: "Final Gate: owner sign-off", tag: "GATE", tagColor: "lamber" },
+        { text: "debrief", tag: "learn" }
+      ]}
+    ]},
+    { label: "Gate bounce-back", nav: "Gates", title: "Gate verdicts", duration: 3.8, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 100 },
+      { kind: "callout", x: 118, y: 56, w: 340, h: 72, t: 0.3, border: "red", lines: [
+        { text: "verdict: DENIED", size: 13, bold: true, color: "lred" },
+        { text: "bounce-back \u2192 implementer with reasons attached", size: 9, color: "dim" }
+      ]},
+      { kind: "panel", x: 104, y: 152, w: 368, h: 108 },
+      { kind: "callout", x: 118, y: 168, w: 340, h: 76, t: 1.9, border: "green", lines: [
+        { text: "verdict: GO", size: 13, bold: true, color: "lgreen" },
+        { text: "challenges answered \u00b7 every decision survives scrutiny", size: 9, color: "dim" },
+        { text: "release prep unlocked", size: 9, color: "dim" }
+      ]}
+    ]},
+    { label: "Mock-first, $0 runs, paper trail", nav: "Tests", title: "Test run", duration: 3.8, elements: [
+      { kind: "panel", x: 104, y: 40, w: 368, h: 150 },
+      { kind: "term", x: 114, y: 48, w: 348, h: 130, lines: [
+        { t: 0.0, type: "cmd", text: "python -m unittest discover -s tests" },
+        { t: 1.0, type: "ok", text: "91/91 tests passing \u00b7 0.41s" }
+      ]},
+      { kind: "chips", t: 1.6, items: [
+        { x: 118, y: 160, text: "mock-first", fg: "lamber" },
+        { x: 195, y: 160, text: "$0 API cost", fg: "lgreen" },
+        { x: 285, y: 160, text: "no new dependencies", fg: "dim" }
+      ]},
+      { kind: "callout", x: 104, y: 200, w: 368, h: 60, t: 2.0, border: "green", lines: [
+        { text: "stages.jsonl paper trail \u00b7 ADRs \u00b7 challenge log", size: 12, bold: true, color: "lgreen" },
+        { text: "every push verified by SHA read-back", size: 9, color: "dim" }
+      ]}
+    ]}
+  ]
+};
+
+TEMPLATES.blank = {
+  project: "YOUR PROJECT", subtitle: "prototype demo", version: "v0.1",
+  theme: { accent: "blue" },
+  nav: ["Overview", "Demo", "Docs"],
+  scenes: [
+    { label: "Scene 1 \u2014 describe the first thing your prototype does", nav: "Overview", title: "Your screen title", duration: 4.0,
+      caption: { t: 2.2, text: "captions explain what the viewer is seeing" },
+      elements: [
+        { kind: "panel", x: 104, y: 40, w: 368, h: 180, title: "a panel" },
+        { kind: "list", x: 118, y: 62, rowH: 22, tagX: 352, start: 0.3, step: 0.35, rows: [
+          { text: "first point appears", tag: "\u2713" },
+          { text: "second point", tag: "\u2713" },
+          { text: "third point", tag: "\u2713" }
+        ]},
+        { kind: "highlight", x: 114, y: 88, w: 200, h: 30, t: 1.4, color: "lblue", pulse: true },
+        { kind: "arrow", x1: 300, y1: 60, x2: 230, y2: 100, t: 1.7, color: "lblue" },
+        { kind: "callout", x: 118, y: 170, w: 340, h: 40, t: 2.0, border: "green", lines: [
+          { text: "the takeaway line", size: 12, bold: true, color: "lgreen" }
+        ]}
+      ]}
+  ]
+};
+
+/* ================= scene drawing engine (logical 480x270) ================= */
+const LW = 480, LH = 270;
+
+function rr(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function panel(g, x, y, w, h, title, accentIdx) {
+  g.fillStyle = COL[1]; rr(g, x, y, w, h, 8); g.fill();
+  g.strokeStyle = COL[2]; g.lineWidth = 1; rr(g, x, y, w, h, 8); g.stroke();
+  if (title) { g.fillStyle = COL[accentIdx === undefined ? 6 : accentIdx]; g.font = "bold 10px monospace"; g.fillText(title, x + 10, y + 15); }
+}
+function chip(g, txt, x, y, fg, bg) {
+  g.font = "9px monospace";
+  const w = g.measureText(txt).width + 14;
+  g.fillStyle = bg !== undefined ? COL[ci(bg)] : COL[12];
+  rr(g, x, y, w, 15, 7); g.fill();
+  g.fillStyle = COL[ci(fg)]; g.fillText(txt, x + 7, y + 11);
+}
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const pop = (t, d) => clamp01((t - d) / 0.3);
+function typed(str, t, cps) { return str.slice(0, Math.max(0, Math.floor(t * cps))); }
+function caret(t) { return (Math.floor(t * 2) % 2 === 0) ? "\u2588" : " "; }
+
+function accentIdx(s) {
+  const t = s && s.theme;
+  return t && CNAME[t.accent] !== undefined ? CNAME[t.accent] : 6;
+}
+function drawChrome(g, script, nav, title) {
+  const ACC = accentIdx(script);
+  g.fillStyle = COL[0]; g.fillRect(0, 0, LW, LH);
+  g.fillStyle = COL[1]; g.fillRect(0, 0, 92, LH);
+  g.fillStyle = COL[ACC]; g.fillRect(0, 0, 92, 3);
+  g.fillStyle = COL[4]; g.font = "bold 11px monospace"; g.fillText(script.project || "DEMO", 10, 22);
+  g.fillStyle = COL[5]; g.font = "8px monospace"; g.fillText(script.subtitle || "", 10, 34);
+  const navItems = Array.isArray(script.nav) && script.nav.length ? script.nav : ["Overview"];
+  navItems.slice(0, 8).forEach((it, i) => {
+    const y = 52 + i * 24;
+    const act = it === nav;
+    if (act) {
+      g.fillStyle = COL[3]; rr(g, 4, y - 11, 84, 18, 4); g.fill();
+      g.fillStyle = COL[ACC]; g.fillRect(4, y - 11, 3, 18);
+    }
+    g.fillStyle = act ? COL[4] : COL[5];
+    g.font = (act ? "bold " : "") + "9px monospace";
+    g.fillText(it, 13, y + 2);
+  });
+  if (script.version) { g.fillStyle = COL[5]; g.font = "8px monospace"; g.fillText(script.version, 10, 258); }
+  g.fillStyle = COL[4]; g.font = "bold 13px monospace"; g.fillText(title, 104, 21);
+  g.fillStyle = COL[2]; g.fillRect(104, 30, 368, 1);
+}
+
+function drawElements(g, els, t, accentIdx) {
+  const ACC = accentIdx === undefined ? 6 : accentIdx;
+  for (const el of els || []) {
+    const a0 = el.t !== undefined ? pop(t, el.t) : 1;
+    if (a0 <= 0) continue;
+    g.globalAlpha = a0;
+    switch (el.kind) {
+      case "panel": panel(g, el.x, el.y, el.w, el.h, el.title, ACC); break;
+      case "list": {
+        g.font = "10px monospace";
+        el.rows.forEach((r, i) => {
+          const a = pop(t, (el.start || 0.3) + i * (el.step || 0.3));
+          if (a <= 0) return;
+          g.globalAlpha = Math.min(a0, a);
+          const y = el.y + i * (el.rowH || 20);
+          g.fillStyle = COL[5]; g.fillText(r.text, el.x, y);
+          g.fillStyle = COL[CNAME[r.tagColor] !== undefined ? CNAME[r.tagColor] : 8];
+          g.fillText(r.tag, el.tagX || 352, y);
+        });
+        g.globalAlpha = a0;
+        break;
+      }
+      case "code": {
+        g.fillStyle = COL[12]; rr(g, el.x, el.y, el.w, el.h, 6); g.fill();
+        let shown = Math.floor(t * (el.cps || 14));
+        let y = el.y + 16;
+        for (const line of el.lines) {
+          if (shown <= 0) break;
+          const part = line.slice(0, shown);
+          let fg = COL[7];
+          if (part.includes('": ')) fg = COL[13];
+          else if (/[\{\}\[\],]/.test(part)) fg = COL[5];
+          if (part.includes('"mode"') || part.includes('"strict"')) fg = COL[11];
+          g.fillStyle = fg;
+          g.font = "11px monospace";
+          g.fillText(part + (part.length < line.length ? caret(t) : ""), el.x + 12, y);
+          y += 18;
+          shown -= line.length + 1;
+        }
+        let bx = el.x + 4, by = el.y + el.h + 4;
+        for (const b of el.badges || []) {
+          const a = pop(t, b.t);
+          if (a <= 0) continue;
+          g.globalAlpha = Math.min(a0, a);
+          const cw = chip(g, b.text, b.x !== undefined ? b.x : bx, b.y !== undefined ? b.y : by, b.fg || "bright");
+          bx += (b.x !== undefined ? 0 : 82);
+        }
+        g.globalAlpha = a0;
+        break;
+      }
+      case "term": {
+        g.fillStyle = COL[12]; rr(g, el.x, el.y, el.w, el.h, 6); g.fill();
+        g.font = "10px monospace";
+        const colors = { cmd: 4, dim: 5, ok: 8, bad: 9, amber: 7 };
+        let curY = el.y + 18;
+        for (const L of el.lines) {
+          const a = pop(t, L.t);
+          if (a <= 0) continue;
+          g.globalAlpha = Math.min(a0, a);
+          const y = L.y !== undefined ? L.y : curY;
+          if (L.type === "cmd") {
+            g.fillStyle = COL[6]; g.fillText("$", el.x + 14, y);
+            const cmd = typed(L.text, t - L.t, L.cps || 22);
+            g.fillStyle = COL[4]; g.fillText(cmd + (cmd.length < L.text.length ? caret(t) : ""), el.x + 26, y);
+            curY = y + 20;
+          } else {
+            g.fillStyle = COL[colors[L.type] !== undefined ? colors[L.type] : 5];
+            g.fillText(typed(L.text, (t - L.t) * 3.5, 60), el.x + 14, y);
+            curY = y + 18;
+          }
+          g.globalAlpha = a0;
+        }
+        if (el.exit && t >= el.exit.t) {
+          const a = pop(t, el.exit.t);
+          g.globalAlpha = a;
+          g.fillStyle = COL[ci(el.exit.color)];
+          g.font = "bold 14px monospace";
+          g.fillText(el.exit.text, el.exit.x || 388, el.exit.y || 240);
+          g.globalAlpha = a0;
+        }
+        break;
+      }
+      case "rows": {
+        g.font = "10px monospace";
+        const cols = el.cols || [134, 268, 344];
+        el.rows.forEach((r, i) => {
+          const a = pop(t, (el.start || 0.3) + i * (el.step || 0.4));
+          if (a <= 0) return;
+          g.globalAlpha = Math.min(a0, a);
+          const y = el.y + i * (el.rowH || 24);
+          g.fillStyle = COL[9]; g.fillText("\u2716", el.x, y);
+          g.fillStyle = COL[4]; g.fillText(r.col1, cols[0], y);
+          g.fillStyle = COL[5]; g.fillText(r.col2, cols[1], y);
+          g.fillStyle = COL[5]; g.fillText(r.col3, cols[2], y);
+          g.globalAlpha = a0;
+        });
+        break;
+      }
+      case "chips": {
+        const a = pop(t, el.t || 0);
+        g.globalAlpha = Math.min(a0, a);
+        for (const c of el.items || []) chip(g, c.text, c.x, c.y, c.fg || "bright", c.bg);
+        g.globalAlpha = a0;
+        break;
+      }
+      case "callout": {
+        g.fillStyle = COL[1]; rr(g, el.x, el.y, el.w, el.h, 8); g.fill();
+        g.strokeStyle = COL[ci(el.border || "green")]; rr(g, el.x, el.y, el.w, el.h, 8); g.stroke();
+        let y = el.y + 23;
+        for (const ln of el.lines || []) {
+          g.fillStyle = COL[ci(ln.color || "bright")];
+          g.font = (ln.bold ? "bold " : "") + (ln.size || 10) + "px monospace";
+          g.fillText(ln.text, el.x + 14, y);
+          y += 15;
+        }
+        break;
+      }
+      case "advice": {
+        g.font = "10px monospace";
+        (el.items || []).forEach((s, i) => {
+          const a = pop(t, (el.start || 1.8) + i * (el.step || 0.3));
+          if (a <= 0) return;
+          g.globalAlpha = Math.min(a0, a);
+          const y = el.y + i * 18;
+          g.fillStyle = COL[6]; g.fillText((i + 1) + ".", el.x, y);
+          g.fillStyle = COL[5]; g.fillText(s, el.x + 16, y);
+          g.globalAlpha = a0;
+        });
+        break;
+      }
+      case "highlight": {
+        let alpha = a0;
+        if (el.pulse) alpha *= 0.5 + 0.5 * Math.abs(Math.sin(t * 2.2));
+        g.globalAlpha = alpha;
+        g.strokeStyle = COL[ci(el.color || "amber")];
+        g.lineWidth = 2;
+        g.setLineDash([6, 4]);
+        rr(g, el.x, el.y, el.w, el.h, 6); g.stroke();
+        g.setLineDash([]);
+        g.globalAlpha = a0;
+        break;
+      }
+      case "arrow": {
+        const grow = clamp01((t - (el.t || 0)) / 0.35);
+        if (grow <= 0) { g.globalAlpha = 1; break; }
+        const x1 = el.x1, y1 = el.y1, x2 = el.x1 + (el.x2 - el.x1) * grow, y2 = el.y1 + (el.y2 - el.y1) * grow;
+        g.strokeStyle = COL[ci(el.color || "amber")];
+        g.fillStyle = COL[ci(el.color || "amber")];
+        g.lineWidth = 2;
+        g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+        const ang = Math.atan2(el.y2 - el.y1, el.x2 - el.x1);
+        if (grow >= 1) {
+          g.beginPath();
+          g.moveTo(x2, y2);
+          g.lineTo(x2 - 8 * Math.cos(ang - 0.4), y2 - 8 * Math.sin(ang - 0.4));
+          g.lineTo(x2 - 8 * Math.cos(ang + 0.4), y2 - 8 * Math.sin(ang + 0.4));
+          g.closePath(); g.fill();
+        }
+        break;
+      }
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+/* ================= script validation ================= */
+function validateScript(s) {
+  const errs = [];
+  if (!s || typeof s !== "object" || Array.isArray(s)) return ["script must be a JSON object"];
+  if (typeof s.project !== "string" || !s.project.trim()) errs.push("project (string) is required");
+  if (!Array.isArray(s.nav) || !s.nav.length || s.nav.some(n => typeof n !== "string"))
+    errs.push("nav must be a non-empty array of strings");
+  if (!Array.isArray(s.scenes) || !s.scenes.length) errs.push("scenes must be a non-empty array");
+  if (s.theme !== undefined && (typeof s.theme !== "object" || Array.isArray(s.theme)))
+    errs.push("theme must be an object like { \"accent\": \"green\" }");
+  if (s.theme && s.theme.accent !== undefined && CNAME[s.theme.accent] === undefined)
+    errs.push("theme.accent must be one of: " + Object.keys(CNAME).join(", "));
+  const kinds = ["panel","list","code","term","rows","chips","callout","advice","highlight","arrow"];
+  (s.scenes || []).forEach((sc, i) => {
+    const id = "scenes[" + i + "]";
+    if (typeof sc.label !== "string") errs.push(id + ".label (string) is required");
+    if (typeof sc.title !== "string") errs.push(id + ".title (string) is required");
+    const d = sc.duration;
+    if (typeof d !== "number" || d <= 0 || d > 20) errs.push(id + ".duration must be a number 0 < d \u2264 20");
+    if (sc.caption !== undefined && (typeof sc.caption !== "object" || typeof sc.caption.text !== "string"))
+      errs.push(id + ".caption must be { t, text } with text as a string");
+    if (!Array.isArray(sc.elements)) errs.push(id + ".elements must be an array");
+    (sc.elements || []).forEach((el, j) => {
+      if (!kinds.includes(el.kind)) errs.push(id + ".elements[" + j + "].kind must be one of: " + kinds.join(", "));
+      if (el.kind === "arrow" && [el.x1, el.y1, el.x2, el.y2].some(v => typeof v !== "number"))
+        errs.push(id + ".elements[" + j + "] arrow needs numeric x1,y1,x2,y2");
+      if (el.kind === "highlight" && [el.x, el.y, el.w, el.h].some(v => typeof v !== "number"))
+        errs.push(id + ".elements[" + j + "] highlight needs numeric x,y,w,h");
+    });
+  });
+  return errs;
+}
+
+/* ================= app state & UI ================= */
+const sceneBox = document.getElementById("scenes");
+const stage = document.getElementById("stage");
+const g = stage.getContext("2d");
+const widthSel = document.getElementById("width");
+const fpsSel = document.getElementById("fps");
+const spdSel = document.getElementById("spd");
+const loopSel = document.getElementById("loop");
+const tmplSel = document.getElementById("tmpl");
+const scriptTA = document.getElementById("scriptTA");
+const playBtn = document.getElementById("playBtn");
+const renderBtn = document.getElementById("renderBtn");
+const dlBtn = document.getElementById("dlBtn");
+const prog = document.getElementById("prog");
+const statusEl = document.getElementById("status");
+const gifout = document.getElementById("gifout");
+const fileIn = document.getElementById("fileIn");
+
+let script = null;
+let checks = [];
+
+function setStatus(msg, isErr) {
+  statusEl.innerHTML = "";
+  statusEl.className = isErr ? "err" : "";
+  statusEl.textContent = msg;
+}
+
+function buildSceneChecks() {
+  sceneBox.innerHTML = "";
+  checks = script.scenes.map((sc, i) => {
+    const lab = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox"; cb.checked = true;
+    lab.appendChild(cb);
+    lab.appendChild(document.createTextNode(" " + sc.label));
+    sceneBox.appendChild(lab);
+    cb.addEventListener("change", onConfigChange);
+    return cb;
+  });
+}
+
+function applyScript(s, note) {
+  script = s;
+  buildSceneChecks();
+  dlBtn.disabled = true; gifout.style.display = "none"; prog.style.width = "0%";
+  setStatus(note || ("Script loaded: " + script.scenes.length + " scene" + (script.scenes.length === 1 ? "" : "s") + " \u00b7 " + (totalDuration()).toFixed(0) + "s of demo."));
+  drawAt(0);
+}
+
+function templateToEditor(key) {
+  scriptTA.value = JSON.stringify(TEMPLATES[key], null, 2);
+}
+function tryLoadJSON(text) {
+  let s;
+  try { s = JSON.parse(text); }
+  catch (e) { setStatus("Invalid JSON: " + e.message, true); return false; }
+  const errs = validateScript(s);
+  if (errs.length) { setStatus("Script invalid: " + errs.join(" \u00b7 "), true); return false; }
+  applyScript(s);
+  return true;
+}
+
+tmplSel.addEventListener("change", () => {
+  templateToEditor(tmplSel.value);
+  applyScript(JSON.parse(scriptTA.value), "Template loaded into the editor. Tweak it, then press Load script.");
+});
+document.getElementById("loadBtn").addEventListener("click", () => {
+  if (tryLoadJSON(scriptTA.value)) setStatus("Script from editor loaded and validated \u2713");
+});
+document.getElementById("importBtn").addEventListener("click", () => fileIn.click());
+fileIn.addEventListener("change", () => {
+  const f = fileIn.files && fileIn.files[0];
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => { if (tryLoadJSON(r.result)) setStatus("Imported " + f.name + " \u2713"); };
+  r.readAsText(f);
+  fileIn.value = "";
+});
+document.getElementById("exportBtn").addEventListener("click", () => {
+  const blob = new Blob([scriptTA.value], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = "demo-script.json";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+});
+
+function selectedScenes() { return script.scenes.filter((_, i) => checks[i] && checks[i].checked); }
+function totalDuration() {
+  return selectedScenes().reduce((s, sc) => s + sc.dur * pace(), 0);
+}
+function pace() { return parseFloat(spdSel.value); }
+function fps() { return parseInt(fpsSel.value, 10); }
+function outW() { return parseInt(widthSel.value, 10); }
+function outH() { return Math.round(outW() * LH / LW / 2) * 2; }
+
+function drawAt(time) {
+  const list = selectedScenes();
+  const spd = pace();
+  let t = time;
+  for (const sc of list) {
+    const d = sc.dur * spd;
+    if (t < d) { drawScene(g, sc, t / spd); return; }
+    t -= d;
+  }
+  const last = list[list.length - 1];
+  if (last) drawScene(g, last, last.dur);
+}
+function drawScene(ctx, sc, lt, sx, sy) {
+  ctx.setTransform(sx || 1, 0, 0, sy || 1, 0, 0);
+  ctx.fillStyle = COL[0]; ctx.fillRect(0, 0, LW, LH);
+  drawChrome(ctx, script, sc.nav, sc.title);
+  drawElements(ctx, sc.elements, lt, accentIdx(script));
+  if (sc.caption) {
+    const a = pop(lt, sc.caption.t || 0);
+    if (a > 0) {
+      ctx.globalAlpha = a;
+      ctx.fillStyle = COL[12];
+      ctx.fillRect(0, LH - 22, LW, 22);
+      ctx.fillStyle = COL[accentIdx(script)];
+      ctx.font = "bold 10px monospace";
+      ctx.fillText(sc.caption.text || "", 104, LH - 8);
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+let playing = false, playT0 = 0, playRAF = 0;
+playBtn.addEventListener("click", () => {
+  const list = selectedScenes();
+  if (!list.length) { setStatus("Select at least one scene first.", true); return; }
+  playing = !playing;
+  playBtn.textContent = playing ? "\u23f8 Stop" : "\u25b6 Preview";
+  if (playing) {
+    playT0 = performance.now();
+    const loop = () => {
+      if (!playing) return;
+      const elapsed = ((performance.now() - playT0) / 1000) % totalDuration();
+      drawAt(elapsed);
+      playRAF = requestAnimationFrame(loop);
+    };
+    loop();
+  } else cancelAnimationFrame(playRAF);
+});
+
+let rendering = false, gifBlob = null, blobUrl = null;
+renderBtn.addEventListener("click", async () => {
+  if (rendering || !script) return;
+  const list = selectedScenes();
+  if (!list.length) { setStatus("Select at least one scene first.", true); return; }
+  playing = false; playBtn.textContent = "\u25b6 Preview"; cancelAnimationFrame(playRAF);
+
+  rendering = true;
+  renderBtn.disabled = true; dlBtn.disabled = true;
+  gifout.style.display = "none";
+
+  const W = outW(), H = outH();
+  const cvs = document.createElement("canvas");
+  cvs.width = W; cvs.height = H;
+  const cg = cvs.getContext("2d");
+  cg.imageSmoothingEnabled = false;
+  const fpsv = fps(), spd = pace();
+  const frameTimes = [];
+  for (const sc of list) {
+    const dur = sc.dur * spd;
+    const n = Math.max(2, Math.round(dur * fpsv));
+    for (let f = 0; f < n; f++) frameTimes.push([sc, (f / n) * dur / spd]);
+  }
+  const delayCs = Math.round(100 / fpsv);
+  const total = frameTimes.length;
+  setStatus("Rendering " + total + " frames at " + W + "\u00d7" + H + " \u2026");
+  const idx = new Uint8Array(W * H);
+  const encFrames = [];
+  let fi = 0;
+  const yieldUI = () => new Promise(r => setTimeout(r, 0));
+
+  while (fi < total) {
+    for (let b = 0; b < 4 && fi < total; b++, fi++) {
+      const [sc, lt] = frameTimes[fi];
+      drawScene(cg, sc, lt, W / LW, H / LH);
+      const px = cg.getImageData(0, 0, W, H).data;
+      let o = 0;
+      for (let q = 0; q < px.length; q += 4) idx[o++] = nearestIdx(px[q], px[q + 1], px[q + 2]);
+      encFrames.push(lzwEncode(idx, 4));
+    }
+    prog.style.width = Math.round((fi / total) * 90) + "%";
+    setStatus("Rendering frame " + fi + " / " + total + " \u2026");
+    await yieldUI();
+  }
+
+  setStatus("Assembling GIF \u2026");
+  await yieldUI();
+  prog.style.width = "95%";
+  const bytes = [];
+  const p = (...a) => { for (const x of a) bytes.push(x); };
+  const s = str => { for (let i = 0; i < str.length; i++) bytes.push(str.charCodeAt(i)); };
+  s("GIF89a");
+  p(W & 255, W >> 8, H & 255, H >> 8, 0x83, 0x00, 0x00);
+  for (const c of PAL) p(c[0], c[1], c[2]);
+  const loopCount = parseInt(loopSel.value, 10);
+  p(0x21, 0xFF, 0x0B); s("NETSCAPE2.0"); p(0x03, 0x01, loopCount & 255, (loopCount >> 8) & 255, 0x00);
+  for (const enc of encFrames) {
+    p(0x21, 0xF9, 0x04, 0x04, delayCs & 255, (delayCs >> 8) & 255, 0x00, 0x00);
+    p(0x2C, 0, 0, 0, 0, W & 255, W >> 8, H & 255, H >> 8, 0x00);
+    p(4);
+    let i = 0;
+    while (i < enc.length) {
+      const n = Math.min(255, enc.length - i);
+      p(n);
+      for (let j = 0; j < n; j++) p(enc[i + j]);
+      i += n;
+    }
+    p(0x00);
+  }
+  p(0x3B);
+
+  if (blobUrl) URL.revokeObjectURL(blobUrl);
+  gifBlob = new Blob([new Uint8Array(bytes)], { type: "image/gif" });
+  blobUrl = URL.createObjectURL(gifBlob);
+  gifout.src = blobUrl; gifout.style.display = "block";
+  dlBtn.disabled = false;
+  prog.style.width = "100%";
+  setStatus("Done: " + total + " frames \u00b7 " + (gifBlob.size / 1024).toFixed(0) + " KB \u00b7 ~" + totalDuration().toFixed(0) + "s demo of " + script.project + ".");
+  rendering = false;
+  renderBtn.disabled = false;
+});
+
+dlBtn.addEventListener("click", () => {
+  if (!gifBlob) return;
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = (script.project || "prototype").toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-demo.gif";
+  document.body.appendChild(a); a.click(); a.remove();
+});
+
+function onConfigChange() {
+  dlBtn.disabled = true; gifout.style.display = "none"; prog.style.width = "0%";
+  if (script && selectedScenes().length && !playing) drawAt(0);
+  if (script && !selectedScenes().length) setStatus("No scenes selected.", true);
+}
+[widthSel, fpsSel, spdSel, loopSel].forEach(el => el.addEventListener("change", onConfigChange));
+
+/* boot */
+templateToEditor("sandcastle");
+applyScript(TEMPLATES.sandcastle, "SandCastle template ready. Switch templates above or edit the script for any project.");
+</script>
+</body>
+</html>
