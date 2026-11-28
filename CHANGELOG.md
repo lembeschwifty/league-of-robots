@@ -42,6 +42,9 @@ Dates are YYYY-MM-DD.
   code 2 documented; the default-pipeline table rejoined (the concurrency
   note was splitting the table in two); CI and Python-version notes added;
   `docs/architecture.md` component tree gained `model_ports.py`.
+- README and `docs/testing.md` long reference lists are now collapsible
+  `<details>` drop-downs (the 11-adapter list, the test-suite tables and the
+  ADR table), keeping the pages scannable without losing detail.
 
 ## [0.5.0] - 2026-11-27
 

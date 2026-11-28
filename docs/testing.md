@@ -24,7 +24,10 @@ server, so the full suite runs in CI and on a plane.
 
 The suite is pure standard-library `unittest` (ADR-002): zero dependencies,
 nothing to install, deterministic. Each file targets one layer of the
-harness:
+harness. Click to expand the full table:
+
+<details>
+<summary><strong>All 7 suites, 91 tests</strong></summary>
 
 | File | Tests | Layer | What it verifies |
 |---|---|---|---|
@@ -35,6 +38,8 @@ harness:
 | `tests/test_model_ports.py` | 22 | transport seam (ADR-010) | The 11-adapter registry and its open-source/local designations; fail-fast env config validation at build time; every wire format's request shape, auth and usage parsing exercised against a local stub HTTP server (no network); retry-on-429 with backoff; reasoning-model content normalization; lenient JSON parsing; CLI `--adapter` routing for all 11 names. |
 | `tests/test_prototype_gates.py` | 13 | prototype-first gates (ADR-009) | The required `interfaces` field and its validation (missing, empty, duplicates, bad values rejected); gate order in both profiles; both owner gates block without approval; the `{interfaces}` prompt placeholder is filled from the spec; the example specs are valid. |
 | `tests/test_memory_speed.py` | 15 | memory & latency (ADR-011) | Streaming: SSE and NDJSON transports assemble text and usage; the output cap (`LEAGUE_MAX_OUTPUT_CHARS`) stops reading mid-stream; the 2s local pre-flight probe fails fast on a dead endpoint. Parallel groups: `parallel_group` stages run concurrently with merged gate failures and shared bounce target, with up-front validation (no human gates in a group, no singletons, one bounce target). Curated context: paper-trail fields are dropped, strings clamped, lists capped, compact prompt serialization. The shorter verdict-role output contract. Incremental `stages.jsonl` paper trail with resume fallback to the jsonl. |
+
+</details>
 
 ## How the suites are built (and why)
 

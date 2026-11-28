@@ -249,7 +249,11 @@ usage for every backend. Config is environment variables only — never paste
 keys into mission specs or chat. Localhost endpoints never require a key,
 and every live adapter validates its env config when the run starts, failing
 fast with a clear message. All ports share the same pacing (1s minimum
-interval) and exponential backoff on 429/5xx, and all meter token usage.
+interval) and exponential backoff on 429/5xx, and all meter token usage. Click to
+expand the full adapter list:
+
+<details>
+<summary><strong>The 11 adapters and their configuration</strong></summary>
 
 - `mock` (default): deterministic, offline, zero keys; `simulate_failures`
   injects gate failures to test routing. Suitable for CI.
@@ -280,6 +284,8 @@ interval) and exponential backoff on 429/5xx, and all meter token usage.
   `GLM_MODEL` (default `glm-5.3-flash`).
 - `kimi` (**open-source model**): Kimi K3 (Moonshot). Config: `KIMI_API_KEY`,
   `KIMI_MODEL` (default `kimi-k3`).
+
+</details>
 
 Reasoning-model content lists (thinking/text parts) are normalized to plain
 text for every OpenAI-style backend, discarding thinking blocks so gates
@@ -399,7 +405,10 @@ inherits them:
 ## Decision record (ADRs)
 
 The short version; full context, options and consequences in
-`docs/architecture.md`:
+`docs/architecture.md`. Click to expand:
+
+<details>
+<summary><strong>ADR-001 through ADR-011</strong></summary>
 
 | ADR | Decision |
 |---|---|
@@ -414,6 +423,8 @@ The short version; full context, options and consequences in
 | ADR-009 | Prototype-first gates: a required `interfaces` field, plus `interface-signoff` and `prototype-review` owner gates around a `prototype` stage before the implementer, in both profiles |
 | ADR-010 | ModelPort seam: one transport interface with 11 named adapters (cross-platform Phase 1) |
 | ADR-011 | Memory and latency: curated context, streaming transports, parallel audit group |
+
+</details>
 
 ## Cost controls (v0.3)
 
@@ -449,7 +460,10 @@ spot-checks).
 Run everything with `python -m unittest discover -s tests` (91 tests, all
 passing). The full testing and verification record (per-suite detail,
 verification history by version, live-run validation, CI, and honest limits)
-is in [docs/testing.md](docs/testing.md):
+is in [docs/testing.md](docs/testing.md). Click to expand:
+
+<details>
+<summary><strong>All 7 suites, 91 tests</strong></summary>
 
 | File | Tests | What it verifies |
 |---|---|---|
@@ -460,6 +474,8 @@ is in [docs/testing.md](docs/testing.md):
 | `tests/test_model_ports.py` | 22 | the 11-adapter registry, open-source/local designations, fail-fast config validation, every wire format's request shape/auth/usage against a local stub server, retry-on-429, content normalization, lenient JSON parsing, CLI adapter routing |
 | `tests/test_prototype_gates.py` | 13 | the interface-signoff and prototype-review gates: required `interfaces` field, rejection of bad specs, gate order, prompt `{interfaces}` filling |
 | `tests/test_memory_speed.py` | 15 | streaming (SSE and NDJSON) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental `stages.jsonl` with resume fallback |
+
+</details>
 
 ## Exit codes
 
