@@ -17,6 +17,20 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **CI enforcement of shipping standing rules**: `tools/check_shipping_rules.py`
+  (stdlib-only) plus a `shipping-rules` job in `.github/workflows/tests.yml`.
+  Two standing rules are now mechanically enforced instead of remembered:
+  (1) *changelog* — a push or PR that changes code paths (`league_harness/`,
+  `tests/`, `docs/`, `tools/`, `examples/`, `.github/`) must also update
+  `CHANGELOG.md` and carry an `## [Unreleased]` section, or CI fails;
+  (2) *de-personalization* — no occurrence of the mission owner's personal
+  name anywhere in the tracked files; the forbidden pattern is supplied at
+  runtime via the GitHub repo variable `OWNER_NAME` (or `--pattern`) so the
+  name itself never lives in the repository. The changelog comparison range
+  is the push's `before..after` (or the PR base) and skips cleanly on a
+  branch's first push. 10 new tests in `tests/test_check_shipping_rules.py`
+  build throwaway git repositories and run the script exactly as CI does.
+
 - **Continuous integration**: GitHub Actions workflow (`.github/workflows/tests.yml`)
   running the full unittest suite on every push to `main` and every pull
   request, on a Python 3.11/3.12/3.13 matrix (`fail-fast: false` so all
@@ -39,7 +53,8 @@ Dates are YYYY-MM-DD.
 - Documentation review (Robot 1-X): README stale counts fixed (the "41 tests"
   quick-start comment and the v0.3.0 verification footer now say 91);
   ADR-010/ADR-011 added to the ADR table ("eight ADRs" now eleven); exit
-  code 2 documented; the default-pipeline table rejoined (the concurrency
+  code 2 docume
+nted; the default-pipeline table rejoined (the concurrency
   note was splitting the table in two); CI and Python-version notes added;
   `docs/architecture.md` component tree gained `model_ports.py`.
 - README and `docs/testing.md` long reference lists are now collapsible
@@ -70,7 +85,8 @@ Dates are YYYY-MM-DD.
   `google`, `ollama` (dedicated, native /api/chat, localhost default, no
   key), `openai-compat` (generic open-source/local route: vLLM, llama.cpp,
   LM Studio, OpenRouter), `openclaw` (OpenClaw Gateway's OpenAI-compatible
-  chat/completions endpoint; loopback-only, operator-equivalent, no model
+  chat/completions endpoint; loopback-only, operator-equivalent, 
+no model
   required), and the named open-source model presets `qwen`, `deepseek`,
   `glm` (default model GLM 5.3 Flash) and `kimi` (Kimi K3, Moonshot), all
   over the shared OpenAI-compatible transport. Config stays 12-factor:
@@ -103,7 +119,8 @@ Dates are YYYY-MM-DD.
   `invalid mission spec: ...` error (exit code 2) instead of a
   traceback — surfaced by the new required field.
 
-### Changed (BREAKING)
+#
+## Changed (BREAKING)
 - **`interfaces` is now a required mission-spec field** (a non-empty list
   of `ui` and/or `cli`, no duplicates). Existing specs must add, e.g.,
   `"interfaces": ["cli"]`. Both example mission specs were updated.
@@ -142,7 +159,8 @@ Cost controls, from the first post-deployment debrief's ranked backlog
 - README gained a Cost controls section; the test table and
   defaults table cover the new settings.
 
-### Process rules adopted with this version (not code)
+### Process rules adopted
+ with this version (not code)
 - Run every mission mock-first before any live run (R2).
 - Batch repository operations: single-commit pushes, verification by
   commit SHA plus targeted spot-checks instead of full byte read-backs
@@ -193,7 +211,8 @@ Initial release.
   orchestrated pipeline with quality gates: architect → implementer →
   test → review → security → QA → release-prep → final gate
   (reorderable and skippable per mission, ADR-001).
-- Declarative gate types: `always`, `require_flag`, `require_verdict`,
+- Declarative gate types: `always`, `require_flag`, `requir
+e_verdict`,
   `human`; failed gates bounce back to a named stage up to
   `max_iterations`, then block.
 - Adapters: deterministic `mock` (with `simulate_failures` for

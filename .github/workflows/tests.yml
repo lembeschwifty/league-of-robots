@@ -23,3 +23,31 @@ jobs:
 
       - name: Run test suite
         run: python -m unittest discover -s tests -v
+
+  shipping-rules:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository (full history for diffing)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Resolve comparison range
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            BEFORE="${{ github.event.pull_request.base.sha }}"
+          else
+            BEFORE="${{ github.event.before }}"
+          fi
+          echo "BEFORE=$BEFORE" >> "$GITHUB_ENV"
+
+      - name: Changelog standing rule (code change must ship a CHANGELOG entry)
+        run: python tools/check_shipping_rules.py changelog --before "$BEFORE" --after "$GITHUB_SHA"
+
+      - name: De-personalization standing rule (generic mission-owner wording)
+        run: python tools/check_shipping_rules.py personalization --pattern "${{ vars.OWNER_NAME }}"
