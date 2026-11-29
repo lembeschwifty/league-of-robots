@@ -488,6 +488,7 @@ is in [docs/testing.md](docs/testing.md). Click to expand:
 ## Architecture and history
 
 - `docs/architecture.md` - component layout and the eleven ADRs
+- `docs/readme-standard.md` - the README standard every League-built project drafts its README with
 - `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
 - `.github/workflows/tests.yml` - CI: the full test suite on every push and pull request (Python 3.11/3.12/3.13)
 - `docs/phases.md` - the League's mission phases, with the phase picture (`docs/phases-diagram.svg`, light and dark variants)

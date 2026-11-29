@@ -48,13 +48,22 @@ Dates are YYYY-MM-DD.
   how the harness is verified: all 91 tests per suite, test philosophy,
   verification history by version, live-run validation, CI, and honest
   limits. Linked from the README.
+- **README standard for every League-built project**: `docs/readme-standard.md`,
+  the standard template every deployment built with this harness (or the
+  League skills) drafts its README with: a fixed section order (one-sentence
+  pitch, what it does, requirements, a tested quick start, task-oriented
+  usage, honest limitations up front, Q&A troubleshooting, for developers,
+  security note, license, maintenance footer) plus writing rules
+  (human-readable by default, product-neutral public READMEs, no owner
+  names, docs passes never change facts, every push verified by read-back).
+  Distilled by Robot 1-X from the document-review techniques applied across
+  the deployed repos; adopted at the mission owner's request (Nov 29 2026).
 
 ### Changed
 - Documentation review (Robot 1-X): README stale counts fixed (the "41 tests"
   quick-start comment and the v0.3.0 verification footer now say 91);
   ADR-010/ADR-011 added to the ADR table ("eight ADRs" now eleven); exit
-  code 2 docume
-nted; the default-pipeline table rejoined (the concurrency
+  code 2 documented; the default-pipeline table rejoined (the concurrency
   note was splitting the table in two); CI and Python-version notes added;
   `docs/architecture.md` component tree gained `model_ports.py`.
 - README and `docs/testing.md` long reference lists are now collapsible
