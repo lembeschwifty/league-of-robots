@@ -208,6 +208,55 @@ def max_output_chars() -> int:
         return 100000
 
 
+# Capability negotiation (ADR-012): every adapter declares what it can do
+# before the first stage runs; the harness records the negotiated record in
+# the paper trail and degrades explicitly (bounce-back, context chunking)
+# when a stage's needs exceed it. Limits are deliberately conservative
+# char estimates, not trusted backend claims.
+DEFAULT_CONTEXT_CHARS = 60000
+MIN_CONTEXT_CHARS = 4000
+
+
+def context_chars() -> int:
+    """The negotiated context budget for one assembled stage prompt.
+
+    LEAGUE_CONTEXT_CHARS overrides the adapter default.
+    """
+    try:
+        return int(os.environ.get("LEAGUE_CONTEXT_CHARS",
+                                  str(DEFAULT_CONTEXT_CHARS)))
+    except ValueError:
+        return DEFAULT_CONTEXT_CHARS
+
+
+def negotiate(name: str, model: str | None = None) -> dict[str, Any]:
+    """Build and validate the capability record for one adapter.
+
+    Fail fast: a context budget below the minimum viable prompt (the stage
+    contract plus boilerplate plus a floor of real context) can never fit,
+    no matter how hard the degraded modes trim — the ADR-012 prototype
+    showed that loop would spin uselessly, so it is rejected up front.
+    """
+    if name not in ADAPTER_REGISTRY:
+        raise AdapterError(
+            f"Unknown adapter {name!r}. Valid: {sorted(ADAPTER_REGISTRY)}.")
+    caps: dict[str, Any] = {
+        "adapter": name,
+        "model": model,
+        "streaming": streaming_enabled(),
+        "json": "prompt",  # contract-enforced; no native JSON mode assumed
+        "context_chars": context_chars(),
+        "max_output_chars": max_output_chars(),
+    }
+    if caps["context_chars"] < MIN_CONTEXT_CHARS:
+        raise AdapterError(
+            f"Negotiated context budget is {caps['context_chars']} chars, "
+            f"below the minimum viable prompt ({MIN_CONTEXT_CHARS}): the "
+            f"stage contract plus boilerplate cannot fit. Raise "
+            f"LEAGUE_CONTEXT_CHARS or the adapter default.")
+    return caps
+
+
 def _is_local(base_url: str) -> bool:
     """Loopback endpoints never require a key (ollama, openclaw, local vLLM)."""
     return ("localhost" in base_url
@@ -394,6 +443,10 @@ class ModelPort:
                 f"Adapter {name!r} has kind {self.spec['kind']!r}, not {self.kind!r}")
         self.pacer = Pacer()
         self._probed = False  # local pre-flight runs once per port (ADR-011)
+
+    def capabilities(self, model: str | None = None) -> dict[str, Any]:
+        """Negotiated capability record for this port (ADR-012)."""
+        return negotiate(self.name, model)
 
     def _preflight(self, base_url: str) -> None:
         """Local pre-flight (ADR-011): a silent local endpoint fails in

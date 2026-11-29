@@ -281,6 +281,15 @@ class Pipeline:
 
     def run(self) -> dict[str, Any]:
         """Run the mission to completion, a blocking sign-off, or a bounce limit."""
+        # Capability negotiation (ADR-012): the negotiated record is the
+        # first entry in the paper trail so a run's degraded stages can be
+        # explained by what the backend actually declared. Resume ignores
+        # it (no "output" key), so re-running a resumed mission just
+        # re-negotiates and appends a fresh record.
+        caps = getattr(self.adapter, "capabilities", None)
+        if caps:
+            self.state.record_stage({"stage": "capabilities", "role": "orchestrator",
+                                     "attempt": 0, "capabilities": caps})
         i = 0
         while i < len(self.stages):
             stage = self.stages[i]

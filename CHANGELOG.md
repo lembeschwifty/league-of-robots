@@ -16,6 +16,21 @@ Dates are YYYY-MM-DD.
      ships, and summarize them in docs/architecture.md if they are a
      significant design decision (new ADR). -->
 
+### Added
+- **Capability negotiation and explicit degraded modes (ADR-012)**: every
+  adapter is negotiated up front — streaming, JSON mode, context and output
+  limits; `LEAGUE_CONTEXT_CHARS` overrides the context budget, and budgets
+  below the 4000-char minimum viable prompt are rejected fail-fast — and
+  the negotiated record leads the paper trail as the first entry in
+  `stages.jsonl`. Invalid JSON now gets one bounce-back retry (the full
+  original prompt plus the rejection and the raw reply; success marks
+  `json_bounced`, a second failure keeps the lenient fallback marked
+  `degraded`), and oversized stage prompts degrade explicitly: oversized
+  entries are chunked once with honest markers, older stages drop only
+  after nothing chunkable remains, and the stage output records
+  `context_degraded` plus the exact actions taken. Bounce-back calls are
+  metered honestly (both attempts summed).
+
 ## [0.6.0] - 2026-11-29
 
 ### Added

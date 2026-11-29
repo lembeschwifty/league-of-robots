@@ -302,6 +302,18 @@ seconds with a clear message. Consecutive stages sharing a
 and `security` as one `audit` group), with their gates merged and one
 shared bounce target.
 
+**Capability negotiation and degraded modes (ADR-012):** every adapter is
+negotiated before the first stage (streaming, JSON mode, context and
+output limits) and the negotiated record is the first entry in the run's
+paper trail. `LEAGUE_CONTEXT_CHARS` (default 60000) overrides the context
+budget; budgets below the 4000-char minimum viable prompt are rejected
+fail-fast. A reply that fails JSON parsing gets one bounce-back retry —
+the full original prompt plus the rejection — before the stage is marked
+`degraded`. A prompt that exceeds the negotiated budget degrades
+explicitly: oversized entries are chunked once with honest markers, older
+stages drop only after, and the stage output records `context_degraded`
+with the exact actions taken.
+
 Example: run a mission on a local Ollama model.
 
 ```bash

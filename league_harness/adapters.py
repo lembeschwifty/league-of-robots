@@ -17,13 +17,15 @@ contain fields like `summary`, `verdict`, `passed`, plus a `decisions` list
 (rationale entries recorded as ADRs) and a `challenges` list.
 """
 
+import copy
 import json
 import os
 import threading
 from typing import Any
 
 from .model_ports import (ADAPTER_REGISTRY, AdapterError, ModelPort,
-                          build_port, extract_text)
+                          build_port, context_chars, extract_text,
+                          negotiate)
 
 __all__ = ["AdapterError", "OUTPUT_CONTRACT", "OUTPUT_CONTRACT_VERDICT",
            "DEFAULT_MOCK_SUMMARY", "MockAdapter", "StageAdapter",
@@ -139,17 +141,69 @@ class StageAdapter:
         # context upstream; here we serialize compactly (no indent=2
         # whitespace, no mid-JSON blind slice that could cut a string and
         # suggest a broken structure to the model).
-        outputs_json = json.dumps(context.get("outputs", {}),
-                                  separators=(",", ":"), ensure_ascii=False)
         contract = (OUTPUT_CONTRACT_VERDICT if role in VERDICT_ROLES
                     else OUTPUT_CONTRACT)
-        user_msg = (
-            f"Mission: {context.get('mission', '(unnamed)')}\n"
-            f"Stage: {stage}\n\nPrevious stage outputs:\n{outputs_json}\n\n"
-            f"Task:\n{task}\n\n{contract}"
-        )
+        outputs = dict(context.get("outputs", {}))
+
+        def user_msg_for(outs: dict[str, Any]) -> str:
+            outputs_json = json.dumps(outs, separators=(",", ":"),
+                                      ensure_ascii=False)
+            return (f"Mission: {context.get('mission', '(unnamed)')}\n"
+                    f"Stage: {stage}\n\nPrevious stage outputs:\n"
+                    f"{outputs_json}\n\n"
+                    f"Task:\n{task}\n\n{contract}")
+
+        # Capability negotiation (ADR-012): the negotiated record rides on
+        # the adapter (set in build_adapter); StageAdapters built directly
+        # over a stub port in tests degrade gracefully to the env-negotiated
+        # budget without touching the port. Env config is already validated
+        # fail-fast at build time, so this never hits the network.
+        caps = getattr(self, "capabilities", None) or {
+            "context_chars": context_chars()}
+        user_msg = user_msg_for(outputs)
+        degraded_actions: list[str] = []
+        if len(user_msg) > caps["context_chars"]:
+            # Explicit degraded mode (ADR-012): chunk oversized entries
+            # first, drop older stages only when nothing chunkable remains.
+            # Deep copy before mutating: chunking rewrites nested entries,
+            # and the caller's context (and the pipeline's own output
+            # records) must never be corrupted by the degraded view.
+            outputs = copy.deepcopy(outputs)
+            outputs, user_msg, degraded_actions = self._fit_context(
+                outputs, user_msg_for, caps["context_chars"])
+
         content, usage = self.port.complete(system_prompt, user_msg, model)
         output = self._parse(content, role, stage)
+        json_bounced = False
+        if "parse_error" in output:
+            # JSON bounce-back (ADR-012): one retry carrying everything the
+            # first attempt saw (the same prompt, degraded view included)
+            # plus the rejection and the raw reply, so a chatty or weak
+            # backend gets one clean chance to correct itself before the
+            # lenient fallback marks the stage.
+            rejection = (
+                f"\n\n---\nYour previous reply was NOT valid JSON "
+                f"(error: {output['parse_error']}).\nYour reply was:\n"
+                f"<<<\n{content}\n>>>\n"
+                "Respond again with ONLY the JSON object per the contract. "
+                "No prose, no code fences, no trailing commas.")
+            content2, usage2 = self.port.complete(
+                system_prompt, user_msg + rejection, model)
+            output2 = self._parse(content2, role, stage)
+            # Honest metering (ADR-008): the bounce-back is a real call;
+            # both attempts are summed, not hidden.
+            usage = {
+                "input_tokens": (usage["input_tokens"]
+                                 + usage2["input_tokens"]),
+                "output_tokens": (usage["output_tokens"]
+                                  + usage2["output_tokens"]),
+                "model": usage2["model"],
+            }
+            if "parse_error" in output2:
+                output2["degraded"] = True
+            else:
+                json_bounced = True
+            output = output2
         # Metering (ADR-008): record actual token usage so the debrief can
         # report cost from data, not estimates. Ports normalize the shape.
         output["usage"] = {
@@ -157,7 +211,74 @@ class StageAdapter:
             "output_tokens": usage["output_tokens"],
             "model": usage["model"],
         }
+        if degraded_actions:
+            output["context_degraded"] = True
+            output["context_actions"] = degraded_actions
+        if json_bounced:
+            output["json_bounced"] = True
         return output
+
+    def _fit_context(self, outputs: dict[str, Any],
+                     user_msg_for: Any, budget: int
+                     ) -> tuple[dict[str, Any], str, list[str]]:
+        """Explicit degraded mode (ADR-012): fit the assembled prompt into
+        the negotiated context budget. An oversized entry is chunked once
+        (head + tail + an honest marker); if it is STILL oversized, or once
+        nothing chunkable remains, older stages drop out first. Every
+        action is recorded so the paper trail shows what the model did
+        not see. The chunk-once rule matters: a chunked entry keeps enough
+        substance to stay large, so re-chunking it would loop forever
+        (caught by the test suite hanging on the first cut).
+        """
+        actions: list[str] = []
+        chunked: set[str] = set()
+        user_msg = user_msg_for(outputs)
+        while len(user_msg) > budget and outputs:
+            sizes = sorted(
+                (len(json.dumps({k: outputs[k]}, separators=(",", ":"),
+                                ensure_ascii=False)), k)
+                for k in outputs)
+            size, biggest = sizes[-1]
+            if size > 2000 and biggest not in chunked:
+                val = outputs[biggest]
+                if isinstance(val, str) and len(val) > 2000:
+                    outputs[biggest] = (
+                        val[:1500]
+                        + f"\n[...context chunked: {len(val)} -> 2500 "
+                          f"chars (ADR-012)...]\n"
+                        + val[-1000:])
+                    chunked.add(biggest)
+                    actions.append(f"chunked {biggest}")
+                elif isinstance(val, dict):
+                    did = False
+                    for fk, fv in val.items():
+                        if isinstance(fv, str) and len(fv) > 2000:
+                            val[fk] = (
+                                fv[:1500]
+                                + f"\n[...context chunked: {len(fv)} -> "
+                                  f"2500 chars (ADR-012)...]\n"
+                                + fv[-1000:])
+                            did = True
+                    chunked.add(biggest)
+                    if did:
+                        actions.append(f"chunked {biggest}")
+                    else:
+                        # No chunkable field (e.g. all lists): drop it.
+                        del outputs[biggest]
+                        actions.append(f"dropped {biggest}")
+                else:
+                    del outputs[biggest]
+                    actions.append(f"dropped {biggest}")
+            elif size > 2000:
+                # Already chunked and still the biggest offender: it goes.
+                del outputs[biggest]
+                actions.append(f"dropped {biggest}")
+            else:
+                oldest = next(iter(outputs))
+                del outputs[oldest]
+                actions.append(f"dropped {oldest}")
+            user_msg = user_msg_for(outputs)
+        return outputs, user_msg, actions
 
     @staticmethod
     def _extract_text(content: Any) -> str:
@@ -222,10 +343,16 @@ def build_adapter(config: dict[str, Any]) -> Any:
     """
     kind = config.get("adapter", "mock")
     if kind == "mock":
-        return MockAdapter(config.get("simulate_failures", []))
-    if kind not in ADAPTER_REGISTRY:
+        adapter = MockAdapter(config.get("simulate_failures", []))
+    elif kind not in ADAPTER_REGISTRY:
         raise AdapterError(
             f"Unknown adapter {kind!r}. Valid: {sorted(ADAPTER_REGISTRY)}.")
-    # Fail fast on missing env config before any stage runs.
-    build_port(kind).resolve_config(config.get("model"))
-    return StageAdapter(build_port(kind))
+    else:
+        # Fail fast on missing env config before any stage runs.
+        build_port(kind).resolve_config(config.get("model"))
+        adapter = StageAdapter(build_port(kind))
+    # Capability negotiation (ADR-012): the record is negotiated once at
+    # build time (validating the context budget fail-fast) and rides on
+    # the adapter; the pipeline writes it into the paper trail.
+    adapter.capabilities = negotiate(kind, config.get("model"))
+    return adapter

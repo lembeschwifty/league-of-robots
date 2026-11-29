@@ -309,7 +309,14 @@ class TestIncrementalPaperTrail(unittest.TestCase):
         # At least the architect stage was appended incrementally.
         self.assertGreaterEqual(len(jsonl), 1)
         first = json.loads(jsonl[0])
-        self.assertEqual(first["stage"], "architect")
+        # ADR-012: the negotiated capabilities record leads the paper
+        # trail; the first stage record follows.
+        stages = [json.loads(l) for l in jsonl]
+        if first["stage"] == "capabilities":
+            self.assertIn("context_chars", first["capabilities"])
+            self.assertLessEqual(1, len(stages) - 1)
+        else:
+            self.assertEqual(first["stage"], "architect")
         # The pretty stages.json still exists for readers (finalize wrote it).
         self.assertTrue((Path(tmp) / "stages.json").exists())
 
