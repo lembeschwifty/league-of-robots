@@ -17,6 +17,16 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **Interactive mission-flow walkthrough (owner request, Nov 29 2026)**:
+  the GitHub Pages site gained a click-to-follow walkthrough of the mission
+  flow (`#walkthrough` on `docs/index.html`): every decision is a real
+  choice (approve the prototype or send it back, accept all checks or find
+  a problem, APPROVE or block), sent-back work visibly loops to the earlier
+  step in the path, and the finished path stays on screen with a
+  start-over button. The README embed of the same chart moved behind a
+  "Show the mission flow diagram" drop-down, with a one-line link to the
+  walkthrough, so the README stays slim (owner request: no big diagram in
+  the README).
 - **Accessible colored flowchart (owner request, Nov 29 2026)**: the README
   Mermaid chart now carries `accTitle`/`accDescr` screen-reader text,
   color classes with computed-contrast text (all pairs >= 7:1, WCAG AAA:
@@ -77,6 +87,16 @@ Dates are YYYY-MM-DD.
   per-backend usage) and a README section.
 
 ### Changed
+- **Flowchart transparent background + new blue/green/red palette
+  (owner requests, Nov 29 2026)**: `docs/mission-flow.svg` dropped its
+  full-canvas white rectangle (the chart now renders on GitHub's light and
+  dark themes alike) and moved to a fresh computed-contrast set with blue,
+  green and red at its core: blue `#dbeafe/#1d4ed8/#1e3a8a` = team work,
+  amber `#fef3c7/#b45309/#78350f` = your decisions, green
+  `#d1fae5/#047857/#064e3b` = quality checks, teal
+  `#ccfbf1/#0f766e/#134e4a` = done, red `#fee2e2/#dc2626/#450a0a` =
+  blocked; every text/fill pair stays >= 7:1 (WCAG AAA). The README legend
+  now says amber/teal to match.
 - **Flowchart format corrected (owner request, Nov 29 2026)**: the README
   mission-flow diagram moved from Mermaid to a hand-authored SVG
   (`docs/mission-flow.svg`): a real `<title>`/`<desc>` for screen readers,

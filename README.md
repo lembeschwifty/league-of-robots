@@ -47,10 +47,18 @@ through a team of specialists, one step at a time. Each step is a different
 role, and between the steps are **quality gates**: checkpoints that either
 pass the work along or send it back to be fixed.
 
+<details>
+<summary><strong>Show the mission flow diagram</strong></summary>
+
 <p align="center"><img src="docs/mission-flow.svg" alt="Mission flow diagram: you describe a task; the team plans it and builds a prototype; you approve it; the team builds the full work; tests, review, security, quality and real-user checks must all pass, and any failed check sends the work back to the build; you then type APPROVE to finish the mission, which ends with a written mission report — anything else blocks the run and nothing ships." width="640"></p>
 
-Node colors, paired with labels: **blue = team work** · **yellow = your
-decision** · **green = quality checks** · **purple = done** · **red =
+</details>
+
+Prefer clicking through it? The
+[interactive mission-flow walkthrough](https://lembeschwifty.github.io/league-of-robots/#walkthrough)
+on the deep-dive site lets you follow the path yourself.
+
+Node colors, paired with labels: **blue = team work** · **amber = your decision** · **green = quality checks** · **teal = done** · **red =
 blocked**. The diagram is a hand-drawn SVG (`docs/mission-flow.svg`), not Mermaid: full
 screen-reader support (a `<title>` and a long `<desc>` inside the SVG, plus
 the alt text above), computed-contrast colors (every text/fill pair is at

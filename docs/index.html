@@ -44,6 +44,7 @@
   <h1>League of Robots <span>— how the agent harness works</span></h1>
   <p class="muted">The deep dive for the <a href="https://github.com/lembeschwifty/league-of-robots">league-of-robots</a> agent harness: every stage, gate and adapter, and two complete demo runs you can reproduce on your own machine with zero keys.</p>
   <nav>
+    <a href="#walkthrough">Walk the flow</a>
     <a href="#pipeline">The pipeline</a>
     <a href="#demo">Demo run</a>
     <a href="#demo-failure">Demo: a gate catches a bug</a>
@@ -57,6 +58,109 @@
     <a href="#exits">Exit codes</a>
   </nav>
 </header>
+
+
+<h2 id="walkthrough">Walk the mission flow, step by step</h2>
+<p>This is the same flow as the diagram in the README, but you drive it: at every decision, choose what happens and watch the path build. Sent-back work visibly loops to the earlier step, which is the whole point of the gates. Nothing here touches the real harness; it is a guided tour.</p>
+<div class="walk">
+  <ol id="walk-path" class="walk-path" aria-label="Your path so far"></ol>
+  <div id="walk-step" class="walk-panel"></div>
+  <p class="walk-actions"><button id="walk-reset" type="button" hidden>Start over</button></p>
+</div>
+<style>
+  .walk{border:1px solid var(--border);border-radius:8px;padding:16px;margin:16px 0;background:var(--panel)}
+  .walk-path{list-style:none;padding:0;margin:0 0 12px;display:flex;flex-wrap:wrap;gap:6px}
+  .walk-path li{font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;border:1px solid}
+  .walk-path li.k-work{color:#1e3a8a;background:#dbeafe;border-color:#1d4ed8}
+  .walk-path li.k-you{color:#78350f;background:#fef3c7;border-color:#b45309}
+  .walk-path li.k-check{color:#064e3b;background:#d1fae5;border-color:#047857}
+  .walk-path li.k-done{color:#134e4a;background:#ccfbf1;border-color:#0f766e}
+  .walk-path li.k-bad{color:#450a0a;background:#fee2e2;border-color:#dc2626}
+  .walk-path li.k-note{color:var(--muted);background:transparent;border-style:dashed;font-weight:400}
+  @media (prefers-color-scheme: dark){
+    .walk-path li.k-work{background:#1e3a8a;color:#dbeafe;border-color:#93c5fd}
+    .walk-path li.k-you{background:#78350f;color:#fef3c7;border-color:#fcd34d}
+    .walk-path li.k-check{background:#064e3b;color:#d1fae5;border-color:#6ee7b7}
+    .walk-path li.k-done{background:#134e4a;color:#ccfbf1;border-color:#5eead4}
+    .walk-path li.k-bad{background:#450a0a;color:#fee2e2;border-color:#fca5a5}
+  }
+  .walk-panel{border:1px solid var(--border);border-radius:8px;padding:14px}
+  .walk-panel h3{margin:0 0 6px;font-size:16px}
+  .walk-panel p{margin:0 0 10px;color:var(--muted)}
+  .walk-panel button{font:inherit;font-weight:600;padding:6px 14px;margin:0 8px 8px 0;border-radius:6px;cursor:pointer;border:1px solid var(--border);background:var(--bg);color:var(--text)}
+  .walk-panel button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .walk-actions button{font:inherit;font-weight:600;padding:6px 14px;border-radius:6px;cursor:pointer;border:1px solid var(--border);background:var(--panel);color:var(--text)}
+  .walk-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+<script>
+(function () {
+  var path = document.getElementById('walk-path');
+  var panel = document.getElementById('walk-step');
+  var resetBtn = document.getElementById('walk-reset');
+  var KIND_LABEL = { work: 'Team work', you: 'Your decision', check: 'Quality checks', done: 'Done', bad: 'Blocked' };
+  var nodes = {
+    task:    { kind: 'work',  title: 'You write what you want done', text: 'A mission is a small text file in plain language. That file is the only thing the team ever works from.', next: 'plan' },
+    plan:    { kind: 'work',  title: 'The team plans it and builds a small prototype first', text: 'Before any big work happens, you see a plan and a working prototype. Cheap to change, cheap to throw away.', next: 'gate1' },
+    gate1:   { kind: 'you',   title: 'Happy with the plan and the prototype?', text: 'The first gate is yours.', choices: [
+                { label: 'Yes, approved', next: 'build' },
+                { label: 'Not yet', next: 'plan', note: 'Sent back: the work goes to the planning step, not forward. Nothing is built on a plan you did not accept.' } ] },
+    build:   { kind: 'work',  title: 'The team builds the full thing', text: 'Only after your approval does the full work get built.', next: 'checks' },
+    checks:  { kind: 'check', title: 'All checks pass? (tests, review, security, quality, real-user testing)', text: 'Five quality gates in a row. Each one either passes the work along or sends it back.', choices: [
+                { label: 'Yes, all pass', next: 'gate2' },
+                { label: 'A problem is found', next: 'build', note: 'Sent back: the failed check bounces the work to the build step to be fixed, then the checks run again.' } ] },
+    gate2:   { kind: 'you',   title: 'Your final sign-off? You type APPROVE', text: 'The last gate is yours again, and it is typed, not clicked.', choices: [
+                { label: 'APPROVE', next: 'done' },
+                { label: 'Anything else', next: 'blocked', note: 'Anything other than APPROVE blocks the run. Nothing ships.' } ] },
+    done:    { kind: 'done',  title: 'Done! A full mission report is written for you', text: 'Every step, every decision, every measured cost, in one file. The mission is complete.' },
+    blocked: { kind: 'bad',  title: 'Blocked: nothing ships', text: 'The run stops here. Nothing is ever published, deployed or released without the owner\'s explicit approval.' }
+  };
+  var visits = {};
+  function addPill(nodeId) {
+    var n = nodes[nodeId];
+    var li = document.createElement('li');
+    li.className = 'k-' + n.kind;
+    li.textContent = n.title.split('?')[0];
+    path.appendChild(li);
+  }
+  function addNote(text) {
+    var li = document.createElement('li');
+    li.className = 'k-note';
+    li.textContent = text;
+    path.appendChild(li);
+  }
+  function render(nodeId) {
+    var n = nodes[nodeId];
+    visits[nodeId] = (visits[nodeId] || 0) + 1;
+    if (visits[nodeId] === 1) addPill(nodeId);
+    panel.innerHTML = '';
+    var h = document.createElement('h3');
+    h.textContent = n.title;
+    var p = document.createElement('p');
+    p.textContent = n.text;
+    panel.appendChild(h); panel.appendChild(p);
+    if (n.choices) {
+      n.choices.forEach(function (c) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = c.label;
+        b.addEventListener('click', function () {
+          if (c.note) addNote(c.note);
+          render(c.next);
+        });
+        panel.appendChild(b);
+      });
+    } else {
+      resetBtn.hidden = false;
+    }
+  }
+  resetBtn.addEventListener('click', function () {
+    path.innerHTML = ''; panel.innerHTML = ''; visits = {};
+    resetBtn.hidden = true;
+    render('task');
+  });
+  render('task');
+})();
+</script>
 
 <h2 id="pipeline">The default pipeline, stage by stage</h2>
 <p>A mission is a small JSON file: a <code>name</code>, a plain-language <code>description</code>, the target <code>interfaces</code> (<code>ui</code> and/or <code>cli</code>), and optionally a retry budget (<code>max_iterations</code>, default 3), an <code>adapter</code>, a <code>profile</code> (or a custom <code>stages</code> list — never both). Omit <code>stages</code> and <code>profile</code> and this 13-stage pipeline runs:</p>
