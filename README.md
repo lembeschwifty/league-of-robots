@@ -436,7 +436,7 @@ smaller numbers:
   `output_tokens`, `model`); `stages.json` ends with a summed `cost` block,
   and the CLI prints `cost: N LLM calls, X input tokens, Y output tokens`
   at the end of every run. The debrief reads it from data, not estimates.
-- **Lite profile:** `"profile": "lite"` runs a 7-stage bench for small
+- **Lite profile:** `"profile": "lite"` runs a 10-stage bench for small
   missions — review absorbs the security checklist, QA absorbs UAT and
   release checks — every quality verdict still gates before your sign-off.
 - **Model tiering:** a stage (or the whole mission) can set `"model"`, so
