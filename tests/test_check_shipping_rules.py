@@ -11,7 +11,11 @@ import sys
 import tempfile
 import unittest
 
-SCRIPT = os.path.join("tools", "check_shipping_rules.py")
+SCRIPT = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "tools",
+    "check_shipping_rules.py",
+)
 ZERO_SHA = "0" * 40
 
 
