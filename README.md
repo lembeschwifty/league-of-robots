@@ -72,8 +72,12 @@ record: what happened end to end, which issues were found and how they were
 solved, the total cost to deploy, and recommendations for future features
 and improvements.
 
-If a quality gate catches a problem, the work is sent back and retried. Here is
-a real run where the tests failed once (step order shows the send-back):
+If a quality gate catches a problem, the work is sent back and retried.
+Click to see a real run where the tests failed once (the step order shows
+the send-back):
+
+<details>
+<summary><strong>A real send-back: test failure caught by a gate</strong></summary>
 
 ```text
 step order: architect -> interface-signoff -> prototype -> prototype-review -> implementer -> test -> implementer -> test -> review -> security -> qa -> uat -> release-prep -> final-gate -> debrief
@@ -84,6 +88,8 @@ Notice `test -> implementer -> test`: the gate caught the failure, returned the
 work to the implementer with the findings, and re-checked it. If the problem
 can't be fixed after a few tries, the mission stops instead of shipping
 something broken.
+
+</details>
 
 ## Trying it yourself
 
@@ -100,7 +106,7 @@ python -m league_harness.cli run examples/missions/example-mission.json
 # Check that a mission file is valid before running it
 python -m league_harness.cli validate examples/missions/example-mission.json
 
-# Run the automated tests (91 of them; CI runs them on every push and PR)
+# Run the automated tests (130 of them; CI runs them on every push and PR)
 python -m unittest discover -s tests
 
 # Small task? Run the lite profile instead of the full bench
@@ -188,10 +194,10 @@ Details for developers, below the plain-language part.
 A mission is a JSON file: `name`, `description`, and the required
 `interfaces` (a list of `ui` and/or `cli`: what this build targets — the
 interface sign-off gate presents it), plus optional `max_iterations`
-(default 3), optional `adapter` (`mock` or `mistral`), optional
-`simulate_failures` (mock adapter testing), optional `profile`
-(`full`, the default, or `lite`), and either optional `stages` or a
-`profile` (never both). Omit `stages` and `profile` to use the default
+(default 3), optional `adapter` (any of the 11 registered names — see
+[Adapters](#adapters)), optional `simulate_failures` (mock adapter testing),
+optional `profile` (`full`, the default, or `lite`), and either optional
+`stages` or a `profile` (never both). Omit `stages` and `profile` to use the default
 pipeline shown in the diagram above.
 
 ```json
@@ -329,6 +335,59 @@ OLLAMA_MODEL=qwen3:14b python -m league_harness.cli run mission.json --adapter o
   stage is not crashed: the output is recorded as a NO-GO with the error as
   a finding, so gates bounce or block on real information.
 
+## Portable prompt packs (cross-platform Phase 3)
+
+The League role skills live as Vibe skills and stay **canonical** there. The
+`export-prompts` subcommand exports them as provider-agnostic
+`prompts/<role>.md` packs (ADR-013) that you can feed as system prompts to
+any chat-completions endpoint — frontier APIs, local models or aggregators:
+
+```bash
+# check-only (default): report drift, write nothing, exit 1 on drift
+python -m league_harness.cli export-prompts --skills-dir <skills> --out prompts
+
+# write: refresh only changed packs, remove packs whose skill disappeared
+python -m league_harness.cli export-prompts --skills-dir <skills> --out prompts --write
+```
+
+The export is **diff-gated**: an unchanged pack is never touched (its mtime
+is preserved), and the check-only mode writes nothing and exits 1 when the
+committed packs lag the skills, so CI can enforce pack freshness. Each pack
+is transformed for use outside the Vibe runtime: wrapper lines are stripped,
+the frontmatter is normalized to single-line `name:` / `description:` keys,
+and a provenance header points back to the canonical skill.
+
+**De-personalization is runtime configuration only:** the forbidden name
+pattern comes from the `OWNER_NAME` env var or `--pattern`, never from the
+repo, and an unconfigured run prints a visible `SKIPPED` line instead of
+silently passing — the same contract as the shipping-rules CI check.
+
+The repo ships the first export snapshot of all 17 packs; full documentation
+is in [docs/prompts.md](docs/prompts.md). Click to expand the pack list:
+
+<details>
+<summary><strong>The 17 shipped packs</strong></summary>
+
+- `league-supervisor-bender` — supervisor: runs the show, delegates, reports
+- `league-architect-borax` — system design and planning
+- `league-implementer-clamps` — builds the work
+- `league-tester-tinny-tim` — verification and tests
+- `league-reviewer-robot-santa` — code review
+- `league-security-url` — security audit
+- `league-qa-eddie` — feature-level QA verdict
+- `league-uat-fry` — user acceptance testing
+- `league-devops-flexo` — builds, CI/CD, environments, packaging
+- `league-ux-calculon` — UX/UI design and review
+- `league-techwriter-robot-1-x` — technical documentation
+- `league-watchdog-farnsworth` — build-phase watchdog
+- `league-blind-joe` — hallucination and gibberish detection
+- `league-don-bot` — bloat reduction and output integrity
+- `league-underboss-joey` — veto authority over Don Bot decisions
+- `league-devil-robot-devil` — adversarial devil's advocate
+- `league-investigate` — quick-fire investigation dispatch
+
+</details>
+
 ## Adding a role
 
 The role registry is a plain dict in `league_harness/agents.py`. To add a
@@ -346,26 +405,6 @@ ROLES["data-scientist"] = {
 The role is immediately usable as any stage's `"role"` in a mission spec;
 unknown roles are rejected up front by mission validation, so a typo fails
 fast instead of silently doing nothing.
-
-## Prompt packs (portable role prompts)
-
-The role prompts also export as provider-agnostic packs under `prompts/`,
-usable as system prompts on any backend (frontier APIs, local models via
-Ollama/llama.cpp/vLLM, or aggregators):
-
-```bash
-# check for drift between skills and packs (default; exit 1 on drift)
-python -m league_harness.cli export-prompts --skills-dir <skills> --out prompts
-
-# refresh the packs (writes only changed packs, removes stale ones)
-python -m league_harness.cli export-prompts --skills-dir <skills> --out prompts --write
-```
-
-The export strips the Vibe-runtime wrapper, normalizes the frontmatter, and
-de-personalizes every pack (pattern supplied at runtime via `OWNER_NAME` or
-`--pattern`; unconfigured prints a visible SKIP). The committed `prompts/`
-directory is an export snapshot; see [docs/prompts.md](docs/prompts.md) for
-the pack list and per-backend usage.
 
 ## Default pipeline (what runs when you omit `stages`)
 
@@ -440,7 +479,7 @@ The short version; full context, options and consequences in
 `docs/architecture.md`. Click to expand:
 
 <details>
-<summary><strong>ADR-001 through ADR-011</strong></summary>
+<summary><strong>ADR-001 through ADR-013</strong></summary>
 
 | ADR | Decision |
 |---|---|
@@ -455,6 +494,8 @@ The short version; full context, options and consequences in
 | ADR-009 | Prototype-first gates: a required `interfaces` field, plus `interface-signoff` and `prototype-review` owner gates around a `prototype` stage before the implementer, in both profiles |
 | ADR-010 | ModelPort seam: one transport interface with 11 named adapters (cross-platform Phase 1) |
 | ADR-011 | Memory and latency: curated context, streaming transports, parallel audit group |
+| ADR-012 | Capability negotiation before the first stage, with explicit degraded modes (JSON bounce-back, context chunking) |
+| ADR-013 | Diff-gated prompt export: portable role packs with runtime-config de-personalization (cross-platform Phase 3) |
 
 </details>
 
@@ -489,13 +530,14 @@ spot-checks).
 
 ## Test suite
 
-Run everything with `python -m unittest discover -s tests` (91 tests, all
-passing). The full testing and verification record (per-suite detail,
-verification history by version, live-run validation, CI, and honest limits)
-is in [docs/testing.md](docs/testing.md). Click to expand:
+Run everything with `python -m unittest discover -s tests` (130 tests across
+10 suites; CI runs them on every push and pull request). The full testing
+and verification record (per-suite detail, verification history by
+version, live-run validation, CI, and honest limits) is in
+[docs/testing.md](docs/testing.md). Click to expand:
 
 <details>
-<summary><strong>All 7 suites, 91 tests</strong></summary>
+<summary><strong>All 10 suites, 130 tests</strong></summary>
 
 | File | Tests | What it verifies |
 |---|---|---|
@@ -506,6 +548,9 @@ is in [docs/testing.md](docs/testing.md). Click to expand:
 | `tests/test_model_ports.py` | 22 | the 11-adapter registry, open-source/local designations, fail-fast config validation, every wire format's request shape/auth/usage against a local stub server, retry-on-429, content normalization, lenient JSON parsing, CLI adapter routing |
 | `tests/test_prototype_gates.py` | 13 | the interface-signoff and prototype-review gates: required `interfaces` field, rejection of bad specs, gate order, prompt `{interfaces}` filling |
 | `tests/test_memory_speed.py` | 15 | streaming (SSE and NDJSON) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental `stages.jsonl` with resume fallback |
+| `tests/test_check_shipping_rules.py` | 10 | the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip |
+| `tests/test_capabilities.py` | 12 | capability negotiation (ADR-012): the negotiated record, the `LEAGUE_CONTEXT_CHARS` budget override and minimum, the JSON bounce-back retry before a `degraded` mark, and explicit context degradation |
+| `tests/test_prompt_export.py` | 17 | the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, `--write` touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand |
 
 </details>
 
@@ -519,9 +564,11 @@ is in [docs/testing.md](docs/testing.md). Click to expand:
 
 ## Architecture and history
 
-- `docs/architecture.md` - component layout and the eleven ADRs
+- `docs/architecture.md` - component layout and the thirteen ADRs
 - `docs/readme-standard.md` - the README standard every League-built project drafts its README with
 - `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
+- `docs/prompts.md` - the portable prompt packs: pack list and per-backend usage
+- `prompts/` - the 17 shipped provider-agnostic role packs (cross-platform Phase 3, ADR-013)
 - `.github/workflows/tests.yml` - CI: the full test suite on every push and pull request (Python 3.11/3.12/3.13)
 - `docs/phases.md` - the League's mission phases, with the phase picture (`docs/phases-diagram.svg`, light and dark variants)
 - `docs/session-log-2026-11-26.md` - the full record of the founding session
@@ -537,6 +584,7 @@ approval.
 ---
 
 *Documentation owner: Robot 1-X, League of Robots. Last verified against
-v0.5.0 + Unreleased (91/91 tests passing; test table, ADR list, default
-pipeline, cost controls, CI and the new testing record verified against
-the source on 2026-11-27). Feedback: open an issue in this repository.*
+v0.6.0 + Unreleased (130 tests across 10 suites, counted per suite in the
+source; the test table, ADR list, default pipeline, cost controls, prompt
+packs, CI and the testing record verified against the source on 2026-11-29).
+Feedback: open an issue in this repository.*

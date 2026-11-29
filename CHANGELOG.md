@@ -17,6 +17,21 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **Capability negotiation and explicit degraded modes (cross-platform
+  Phase 2, ADR-012)**: every adapter is negotiated before the first stage
+  (streaming, JSON mode, context and output limits) and the negotiated
+  record is the first entry in the run's paper trail. `LEAGUE_CONTEXT_CHARS`
+  (default 60000) overrides the context budget; budgets below the 4000-char
+  minimum viable prompt are rejected fail-fast. A reply that fails JSON
+  parsing gets one bounce-back retry — the full original prompt plus the
+  rejection — before the stage is marked `degraded`. A prompt that exceeds
+  the negotiated budget degrades explicitly: oversized entries are chunked
+  once with honest markers, older stages drop only after, and the stage
+  output records `context_degraded` with the exact actions taken. 12 new
+  tests in `tests/test_capabilities.py`. (This entry is backfilled on
+  2026-11-29: the feature shipped in commit `645b3a4` without its changelog
+  entry, which this entry now supplies.)
+
 - **Prompt packs (cross-platform Phase 3, ADR-013)**: `export-prompts` CLI
   subcommand backed by `league_harness/prompt_export.py` — a diff-gated
   export of the League role skills to provider-agnostic `prompts/<role>.md`
@@ -26,6 +41,17 @@ Dates are YYYY-MM-DD.
   embedded in the repo; unconfigured prints a visible SKIP. Ships with the
   first export snapshot of all 17 packs plus `docs/prompts.md` (pack list,
   per-backend usage) and a README section.
+
+### Changed
+- **README refresh (Robot 1-X)**: the README now covers cross-platform
+  Phases 2 and 3 — the stale mission-spec adapter note points at the full
+  11-adapter registry; ADR-012 and ADR-013 added to the ADR table; the test
+  table covers all 10 suites (91 → 130 tests, counted per suite in the
+  source); a new "Portable prompt packs" section documents `export-prompts`
+  with a collapsible list of the 17 shipped packs; `prompts/` and
+  `docs/prompts.md` added to the architecture list; the send-back example
+  is now a collapsible drop-down; the verification footer updated to
+  v0.6.0 + Unreleased (2026-11-29).
 
 ### Fixed
 - `tests/test_check_shipping_rules.py`: `SCRIPT` was resolved relative to the
@@ -114,7 +140,7 @@ Dates are YYYY-MM-DD.
   `google`, `ollama` (dedicated, native /api/chat, localhost default, no
   key), `openai-compat` (generic open-source/local route: vLLM, llama.cpp,
   LM Studio, OpenRouter), `openclaw` (OpenClaw Gateway's OpenAI-compatible
-  chat/completions endpoint; loopback-only, operator-equivalent, 
+  chat/completions endpoint; loopback-only, operator-equivalent,
 no model
   required), and the named open-source model presets `qwen`, `deepseek`,
   `glm` (default model GLM 5.3 Flash) and `kimi` (Kimi K3, Moonshot), all
@@ -240,8 +266,8 @@ Initial release.
   orchestrated pipeline with quality gates: architect → implementer →
   test → review → security → QA → release-prep → final gate
   (reorderable and skippable per mission, ADR-001).
-- Declarative gate types: `always`, `require_flag`, `requir
-e_verdict`,
+- Declarative gate types: `always`, `require_flag`, `requi
+ne_verdict`,
   `human`; failed gates bounce back to a named stage up to
   `max_iterations`, then block.
 - Adapters: deterministic `mock` (with `simulate_failures` for
