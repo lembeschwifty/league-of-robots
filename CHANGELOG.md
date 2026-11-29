@@ -17,6 +17,14 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **Accessible colored flowchart (owner request, Nov 29 2026)**: the README
+  Mermaid chart now carries `accTitle`/`accDescr` screen-reader text,
+  color classes with computed-contrast text (all pairs >= 7:1, WCAG AAA:
+  blue = team work, yellow = your decision, green = checks, purple = done,
+  red = blocked), 16px system font and thicker node borders — and a text
+  legend under the chart so no meaning rests on color alone. The GitHub
+  Pages site gained visible `:focus-visible` outlines for keyboard
+  navigation (Robot 1-X accessibility standard).
 - **GitHub Pages deep dive**: `docs/index.html`, a self-contained site
   (enable via Settings → Pages → deploy from the main branch, /docs
   folder) carrying the full technical detail: the 13-stage pipeline, gate

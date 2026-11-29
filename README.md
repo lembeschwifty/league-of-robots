@@ -48,17 +48,30 @@ role, and between the steps are **quality gates**: checkpoints that either
 pass the work along or send it back to be fixed.
 
 ```mermaid
+%%{init: {"theme":"base","themeVariables":{"fontFamily":"system-ui,-apple-system,sans-serif","fontSize":"16px","lineColor":"#57606a"}}}%%
 flowchart TD
-    A["You write what you want done"] --> B["The team plans it and builds a<br/>small prototype first"]
-    B --> C{"Happy with the plan<br/>and the prototype?"}
+    accTitle: League of Robots mission flow
+    accDescr: You describe a task. The AI team plans it and builds a small prototype, which you approve or send back. After approval the team builds the full work, which must pass tests, code review, security, quality and real-user checks; a failed check sends the work back to the build to be fixed. You then give the final sign-off by typing APPROVE: approval completes the mission and a full mission report is written; anything else blocks the run and nothing ships.
+    A["You write what you want done"]:::work --> B["The team plans it and builds a<br/>small prototype first"]:::work
+    B --> C{"Happy with the plan<br/>and the prototype?"}:::you
     C -- "Not yet" --> B
-    C -- "Yes, approved" --> D["The team builds<br/>the full thing"]
-    D --> E{"All checks pass? (tests,<br/>code review, security, quality,<br/>real-user testing)"}
+    C -- "Yes, approved" --> D["The team builds<br/>the full thing"]:::work
+    D --> E{"All checks pass? (tests,<br/>code review, security, quality,<br/>real-user testing)"}:::check
     E -- "A problem is found" --> D
-    E -- "Yes" --> F{"Your final sign-off?<br/>you type APPROVE"}
-    F -- "Anything else" --> G["Blocked:<br/>nothing ships"]
-    F -- "APPROVE" --> H["Done! A full mission report<br/>is written for you"]
+    E -- "Yes" --> F{"Your final sign-off?<br/>you type APPROVE"}:::you
+    F -- "Anything else" --> G["Blocked:<br/>nothing ships"]:::bad
+    F -- "APPROVE" --> H["Done! A full mission report<br/>is written for you"]:::done
+    classDef work fill:#e0f2fe,stroke:#0369a1,stroke-width:2px,color:#0c4a6e;
+    classDef you fill:#fef9c3,stroke:#a16207,stroke-width:2px,color:#713f12;
+    classDef check fill:#dcfce7,stroke:#15803d,stroke-width:2px,color:#14532d;
+    classDef done fill:#ede9fe,stroke:#7c3aed,stroke-width:2px,color:#4c1d95;
+    classDef bad fill:#fee2e2,stroke:#b91c1c,stroke-width:2px,color:#7f1d1d;
 ```
+
+Node colors, paired with labels: **blue = team work** · **yellow = your
+decision** · **green = quality checks** · **purple = done** · **red =
+blocked**. Screen-reader description: Mermaid `accTitle`/`accDescr` are
+embedded in the diagram; the prose above and below describes the same flow.
 
 **If any check fails, the work goes back to be fixed, not forward to be
 shipped — and the release gate is always a person: you.**
