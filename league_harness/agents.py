@@ -4,6 +4,8 @@ Standing orders are embedded in the base prompt so they are inherited by every
 stage and any future adapter, exactly as the mission owner specified.
 """
 
+import re
+
 BASE_STANDING_ORDERS = """\
 League of Robots standing orders (non-negotiable):
 - Quality over speed. No cutting corners, skipping verification, or deferring known issues.
@@ -99,10 +101,78 @@ ROLES = {
 
 VALID_ROLES = set(ROLES)
 
+# Mission-level customization (ADR-014): a mission spec may add custom roles
+# and add extra standing orders. The built-in roster and the base standing
+# orders are never replaced: customizations merge on top, and the safety
+# order (nothing ships without the owner's sign-off) cannot be edited away
+# because it lives in BASE_STANDING_ORDERS and in the human gates the
+# pipeline enforces structurally.
+CUSTOM_ROLE_RE = re.compile(r"[a-z][a-z0-9-]{0,31}")
+PROTECTED_ROLES = frozenset({"owner"})
 
-def system_prompt(role: str) -> str:
-    """Return the full system prompt for a role, with standing orders embedded."""
-    entry = ROLES.get(role)
+
+def validate_customization(custom_roles: dict | None,
+                           extra_orders: list | None) -> None:
+    """Fail fast on invalid mission-level customizations (ADR-014)."""
+    if custom_roles is not None:
+        if not isinstance(custom_roles, dict) or not custom_roles:
+            raise ValueError(
+                "'roles' must be a non-empty object mapping role keys to "
+                "definitions with a 'prompt' (and an optional 'name').")
+        for key, entry in custom_roles.items():
+            if not CUSTOM_ROLE_RE.fullmatch(key):
+                raise ValueError(
+                    f"Invalid custom role key {key!r}: use 1-32 chars of "
+                    "lowercase letters, digits and '-' (e.g. 'data-scientist').")
+            if key in PROTECTED_ROLES:
+                raise ValueError(
+                    f"Role {key!r} cannot be overridden: the owner role is "
+                    "the final gate and is protected for every mission.")
+            if not isinstance(entry, dict) or not str(entry.get("prompt", "")).strip():
+                raise ValueError(
+                    f"Custom role {key!r} needs a non-empty 'prompt' "
+                    "describing the member's job.")
+            if entry.get("name") is not None and not str(entry["name"]).strip():
+                raise ValueError(
+                    f"Custom role {key!r}: 'name' must be a non-empty string "
+                    "or omitted.")
+    if extra_orders is not None:
+        if (not isinstance(extra_orders, list) or not extra_orders
+                or not all(isinstance(o, str) and o.strip() for o in extra_orders)):
+            raise ValueError(
+                "'extra_orders' must be a non-empty list of non-empty "
+                "strings, appended verbatim to the standing orders.")
+
+
+def known_roles(custom_roles: dict | None) -> set[str]:
+    """The built-in roster plus this mission's custom roles."""
+    return VALID_ROLES | set(custom_roles or {})
+
+
+def system_prompt(role: str, custom_roles: dict | None = None,
+                  extra_orders: list | None = None) -> str:
+    """Return the full system prompt for a role, with standing orders embedded.
+
+    Custom roles (ADR-014) merge on top of the built-in roster; existing
+    roles may be re-prompted except the protected owner. Extra orders are
+    appended after the base standing orders, never replacing them.
+    """
+    roles = ROLES
+    if custom_roles:
+        merged = dict(ROLES)
+        for key, entry in custom_roles.items():
+            merged[key] = {"name": str(entry.get("name") or key),
+                          "prompt": entry["prompt"]}
+        roles = merged
+    entry = roles.get(role)
     if entry is None:
-        raise KeyError(f"Unknown League role: {role!r}. Valid roles: {sorted(VALID_ROLES)}")
-    return f"{entry['prompt']}\n\n{BASE_STANDING_ORDERS}"
+        raise KeyError(
+            f"Unknown League role: {role!r}. Valid roles: "
+            f"{sorted(known_roles(custom_roles))}")
+    orders = BASE_STANDING_ORDERS
+    if extra_orders:
+        orders = (orders
+                  + "\nMission-specific standing orders (added by this "
+                    "mission, non-negotiable for it):\n"
+                  + "\n".join(f"- {o}" for o in extra_orders) + "\n")
+    return f"{entry['prompt']}\n\n{orders}"

@@ -20,7 +20,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from .adapters import AdapterError, build_adapter
-from .agents import system_prompt
+from .agents import (system_prompt, validate_customization,
+                      VALID_ROLES, known_roles)
 from .gates import evaluate_gate, GateError, validate_gates
 from .state import MissionState
 
@@ -174,6 +175,11 @@ def _validate_mission(mission: dict[str, Any]) -> None:
         raise ValueError(
             "A mission spec cannot set both 'stages' and 'profile': "
             "explicit stages already define the pipeline.")
+    # Mission-level customization (ADR-014): custom roles and extra
+    # standing orders are validated up front, and every stage role must
+    # be known before the run starts (fail fast instead of a mid-run KeyError).
+    validate_customization(mission.get("roles"), mission.get("extra_orders"))
+    _validate_stage_roles(mission)
     if "profile" in mission and mission["profile"] not in PROFILES:
         raise ValueError(
             f"Unknown profile {mission['profile']!r}. Valid: {sorted(PROFILES)}.")
@@ -186,6 +192,19 @@ def _validate_mission(mission: dict[str, Any]) -> None:
             raise ValueError(f"Every stage needs a name and a role; got: {s}")
     _validate_parallel_groups(stages)
     validate_gates(stages)
+
+
+def _validate_stage_roles(mission: dict[str, Any]) -> None:
+    """Every stage role must exist in the built-in roster or this mission's
+    custom roles (ADR-014): unknown roles fail at validation, not mid-run."""
+    stages = resolve_stages(mission)
+    allowed = known_roles(mission.get("roles"))
+    unknown = sorted({s.get("role") for s in stages} - allowed)
+    if unknown:
+        raise ValueError(
+            f"Unknown roles in stages: {unknown}. Valid built-in roles: "
+            f"{sorted(VALID_ROLES)}; add custom ones under the mission's "
+            "'roles' key.")
 
 
 def _validate_parallel_groups(stages: list[dict[str, Any]]) -> None:
@@ -242,6 +261,8 @@ class Pipeline:
         # (found by testing parallel-group validation, ADR-011).
         _validate_parallel_groups(self.stages)
         validate_gates(self.stages)
+        validate_customization(mission.get("roles"), mission.get("extra_orders"))
+        _validate_stage_roles(mission)
         self.adapter = build_adapter(mission)
         self.max_iterations = int(mission.get("max_iterations", 3))
         self.context_budget = int(mission.get("context_budget", DEFAULT_CONTEXT_BUDGET))
@@ -440,7 +461,9 @@ class Pipeline:
         self._adapter_calls += 1
         try:
             return self.adapter.run_stage(
-                role=stage["role"], system_prompt=system_prompt(stage["role"]),
+                role=stage["role"], system_prompt=system_prompt(stage["role"],
+                                              self.mission.get("roles"),
+                                              self.mission.get("extra_orders")),
                 task=task, context=context, stage=stage["name"],
                 # Per-stage model tiering (ADR-008); mission-level model is
                 # the default, env var the fallback inside the adapter.

@@ -1,0 +1,19 @@
+{
+  "name": "custom-role-mission",
+  "description": "Build the thing with a custom specialist on the team.",
+  "interfaces": ["cli"],
+  "roles": {
+    "data-scientist": {
+      "prompt": "You are Ada Squared, the mission's data scientist. You profile the input data, state assumptions, and quantify uncertainty; every number you report carries its source."
+    }
+  },
+  "extra_orders": [
+    "Cite the source of every number reported in this mission."
+  ],
+  "stages": [
+    {"name": "analyze", "role": "data-scientist", "task": "Profile the input data and state assumptions."},
+    {"name": "build", "role": "implementer", "task": "Build it."},
+    {"name": "final-gate", "role": "owner",
+     "gate": {"type": "human", "prompt": "Release the mission deliverables?"}}
+  ]
+}

@@ -17,6 +17,20 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **Mission-level team customization (owner request, Nov 29 2026)**: two
+  optional mission-spec keys make the team itself customizable (ADR-014).
+  `roles` adds custom members or re-prompts built-in ones
+  (`{"prompt": required, "name": optional}`; keys 1-32 chars of lowercase
+  letters/digits/`-`) — except `owner`, which is protected as the final gate.
+  `extra_orders` appends mission-specific standing orders verbatim after the
+  shared base ones, which are immutable, so the sign-off safety order reaches
+  every custom member. Merging is strictly additive and mission-scoped;
+  unknown stage roles now fail fast at `validate` (exit 2, clean error)
+  instead of a mid-run KeyError. Shipped with
+  `examples/missions/custom-role-mission.json` (runnable offline), 17 new
+  tests in `tests/test_customization.py` (147 across 11 suites), a README
+  "Customizing the team" section, a "Customizing" section on the Pages site
+  and ADR-014 in `docs/architecture.md`.
 - **iZac, the Orchestrator, joins the League (19th member)**: canonical
   role skill `league-orchestrator-izac` — synchronization and orchestration
   of all members on multi-member efforts: one shared picture, sequenced
