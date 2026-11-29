@@ -63,6 +63,10 @@ flowchart TD
 **If any check fails, the work goes back to be fixed, not forward to be
 shipped — and the release gate is always a person: you.**
 
+Curious how the stages, gates and backends work in detail? The full
+deep dive — including a runnable demo mission — is on the
+[GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/).
+
 ## What a run looks like
 
 Every run prints one status line per stage, then stops at the final gate and
@@ -193,22 +197,22 @@ The program deliberately spaces out its API calls and waits politely when the
 service asks it to slow down. Optional settings: `MISTRAL_MODEL` and
 `MISTRAL_BASE_URL`.
 
+Ten more backends are one flag away — including free local models
+(`--adapter ollama`, or any OpenAI-compatible endpoint): full configuration
+for all 11 is on the [GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#adapters).
+
 ---
 
 # Technical reference
 
-Details for developers, below the plain-language part — ordered by task:
-define a mission, understand the pipeline and its exits, pick a backend,
-export portable prompts, control cost, extend the team, then the
-guarantees (standing orders, ADRs) and the verification record.
-Everything reference-heavy is collapsible.
+Details for developers, below the plain-language part.
 ## Mission spec format
 
 A mission is a JSON file: `name`, `description`, and the required
 `interfaces` (a list of `ui` and/or `cli`: what this build targets — the
 interface sign-off gate presents it), plus optional `max_iterations`
 (default 3), `adapter` (any of the 11 registered names — see
-[Adapters](#adapters)), `simulate_failures` (mock adapter testing),
+[the site](https://lembeschwifty.github.io/league-of-robots/#adapters)), `simulate_failures` (mock adapter testing),
 `profile` (`full`, the default, or `lite`), and either `stages` or a
 `profile` (never both). Omit both to use the default pipeline shown above.
 
@@ -291,6 +295,17 @@ Default settings when the mission spec does not say otherwise:
 | `MISTRAL_MODEL` | `mistral-large-latest` | fallback when no model is set |
 | API pacing | 1 request / second minimum | 429/5xx and socket timeouts retried with backoff |
 
+
+## Going deeper
+
+The full technical deep dive lives on the GitHub Pages site:
+**<https://lembeschwifty.github.io/league-of-robots/>** — every adapter's
+configuration (all 11 backends, streaming, capability negotiation), the
+portable prompt packs, cost controls, the complete ADR record, all 130
+tests per suite, and two complete demo runs you can reproduce offline
+with zero keys: a happy-path build of a small CLI tool, and the same run
+where a quality gate catches a failing test and bounces it back.
+
 ## Exit codes
 
 | Code | Meaning |
@@ -298,234 +313,6 @@ Default settings when the mission spec does not say otherwise:
 | 0 | mission complete (every gate passed, including your sign-off, and the debrief was recorded) |
 | 1 | mission blocked: a gate failed without a bounce target, `max_iterations` was exceeded, or sign-off was not given |
 | 2 | invalid mission spec: the mission file failed validation (bad gates, duplicate stages, unknown roles, missing `interfaces`); the CLI prints a clean error instead of a traceback |
-
-## Adapters
-
-Two layers (ADR-010): a transport seam (`league_harness/model_ports.py`, one
-`ModelPort` per wire-format family) and a shared `StageAdapter` that builds
-the stage prompt, enforces the strict JSON output contract and meters usage
-for every backend. Config is environment variables only — never paste keys
-into mission specs or chat. Localhost endpoints never require a key, every
-live adapter validates its env config when the run starts (fail fast with a
-clear message), all ports share the same pacing (1s minimum interval) and
-exponential backoff on 429/5xx, and all meter token usage. Reasoning-model
-thinking blocks are normalized away so gates judge the answer, not the
-scratchpad.
-
-<details>
-<summary><strong>The 11 adapters and their configuration</strong></summary>
-
-- `mock` (default): deterministic, offline, zero keys; `simulate_failures`
-  injects gate failures to test routing. Suitable for CI.
-- `mistral`: calls api.mistral.ai. Config: `MISTRAL_API_KEY` (required),
-  `MISTRAL_MODEL` (default `mistral-large-latest`), `MISTRAL_BASE_URL`.
-- `anthropic`: Anthropic Messages API. Config: `ANTHROPIC_API_KEY`,
-  `ANTHROPIC_MODEL` (default `claude-sonnet-4-5`), `ANTHROPIC_BASE_URL`.
-- `google`: Gemini generateContent. Config: `GEMINI_API_KEY`,
-  `GOOGLE_MODEL` (default `gemini-2.5-flash`), `GOOGLE_BASE_URL`.
-- `ollama` (**open-source / local**): Ollama's native `/api/chat`, localhost
-  by default, no key. Config: `OLLAMA_URL`, `OLLAMA_MODEL` (set the model
-  you pulled).
-- `openai-compat` (**open-source / local**): any OpenAI-compatible endpoint
-  — vLLM, llama.cpp, LM Studio, OpenRouter. Config: `OPENAI_BASE_URL`
-  (required), `OPENAI_MODEL`, `OPENAI_API_KEY` (only when the endpoint is
-  remote).
-- `openclaw` (**open-source / local**): an OpenClaw Gateway's
-  OpenAI-compatible chat/completions endpoint. Enable
-  `gateway.http.endpoints.chatCompletions` in your OpenClaw config; the
-  endpoint is operator-equivalent, so keep it loopback-only. No model is
-  needed — the gateway routes to your configured agent. Config:
-  `OPENCLAW_URL`, `OPENCLAW_TOKEN` (when gateway auth is on).
-- `qwen` (**open-source model**): Qwen via DashScope's OpenAI-compatible
-  endpoint. Config: `QWEN_API_KEY`, `QWEN_MODEL` (default `qwen-max`).
-- `deepseek` (**open-source model**): DeepSeek's OpenAI-compatible API.
-  Config: `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` (default `deepseek-chat`).
-- `glm` (**open-source model**): GLM (Z.ai / Zhipu). Config: `GLM_API_KEY`,
-  `GLM_MODEL` (default `glm-5.3-flash`).
-- `kimi` (**open-source model**): Kimi K3 (Moonshot). Config: `KIMI_API_KEY`,
-  `KIMI_MODEL` (default `kimi-k3`).
-
-</details>
-
-**Streaming and latency controls (ADR-011):** every live port streams by
-default (`LEAGUE_STREAM=0` opts out); `LEAGUE_MAX_OUTPUT_CHARS` (default
-100000) caps a stage's generated text; local endpoints get a 2s pre-flight
-probe so a dead local server fails in seconds; consecutive stages sharing a
-`"parallel_group"` run concurrently (the default pipeline runs `review` and
-`security` as one `audit` group) with merged gates and one shared bounce
-target.
-
-**Capability negotiation and degraded modes (ADR-012):** every adapter is
-negotiated before the first stage (streaming, JSON mode, context and output
-limits); the negotiated record is the first entry in the run's paper trail.
-`LEAGUE_CONTEXT_CHARS` (default 60000) overrides the context budget, with a
-4000-char minimum viable prompt enforced fail-fast. A reply that fails JSON
-parsing gets one bounce-back retry — the full original prompt plus the
-rejection — before the stage is marked `degraded`. An oversized prompt
-degrades explicitly: entries are chunked once with honest markers, older
-stages drop only after, and the output records `context_degraded` with the
-exact actions taken.
-
-```bash
-# Example: run a mission on a local Ollama model
-OLLAMA_MODEL=qwen3:14b python -m league_harness.cli run mission.json --adapter ollama
-```
-
-**Honest limits:**
-
-- The mock adapter exercises the pipeline, gates and paper trail, but its
-  stage outputs are placeholders: it does not design, build or judge
-  anything. Real work needs the mistral adapter.
-- If the adapter itself fails (bad key, network down after retries), the
-  stage is not crashed: the output is recorded as a NO-GO with the error as
-  a finding, so gates bounce or block on real information.
-
-## Portable prompt packs (cross-platform Phase 3)
-
-The League role skills live as Vibe skills and stay **canonical** there. The
-`export-prompts` subcommand (ADR-013) exports them as provider-agnostic
-`prompts/<role>.md` packs you can feed as system prompts to any
-chat-completions endpoint — frontier APIs, local models or aggregators:
-
-```bash
-# check-only (default): report drift, write nothing, exit 1 on drift
-python -m league_harness.cli export-prompts --skills-dir <skills> --out prompts
-
-# write: refresh only changed packs, remove packs whose skill disappeared
-python -m league_harness.cli export-prompts --skills-dir <skills> --out prompts --write
-```
-
-The export is **diff-gated**: unchanged packs are never touched (mtime
-preserved), and check-only mode exits 1 when committed packs lag the skills,
-so CI can enforce freshness. Each pack is transformed for use outside the
-Vibe runtime (wrapper lines stripped, frontmatter normalized, provenance
-header pointing back to the canonical skill). **De-personalization is runtime
-configuration only:** the forbidden name pattern comes from the `OWNER_NAME`
-env var or `--pattern`, never from the repo; an unconfigured run prints a
-visible `SKIPPED` line instead of silently passing. The repo ships the first
-export snapshot of all 18 packs; full documentation is in
-[docs/prompts.md](docs/prompts.md).
-
-<details>
-<summary><strong>The 18 shipped packs</strong></summary>
-
-`league-supervisor-bender`, `league-architect-borax`,
-`league-implementer-clamps`, `league-tester-tinny-tim`,
-`league-reviewer-robot-santa`, `league-security-url`, `league-qa-eddie`,
-`league-uat-fry`, `league-devops-flexo`, `league-ux-calculon`,
-`league-techwriter-robot-1-x`, `league-watchdog-farnsworth`,
-`league-blind-joe`, `league-don-bot`, `league-underboss-joey`,
-`league-devil-robot-devil`, `league-investigate`, `league-preacherbot`
-
-</details>
-
-## Cost controls (v0.3)
-
-The first post-deployment debrief could only *estimate* what a mission cost;
-v0.3 closed that gap so the next debrief reports measured, smaller numbers:
-
-- **Metering:** every stage output carries a `usage` block;
-  `stages.json` ends with a summed `cost` block, and the CLI prints
-  `cost: N LLM calls, X input tokens, Y output tokens` after every run.
-  The debrief reads it from data, not estimates.
-- **Lite profile:** `"profile": "lite"` runs a 10-stage bench for small
-  missions (review absorbs the security checklist, QA absorbs UAT and
-  release checks); every quality verdict still gates before your sign-off.
-- **Model tiering:** a stage (or the whole mission) can set `"model"`, so
-  routine stages run on a cheap model and judgment stages on a strong one.
-  `MISTRAL_MODEL` stays the fallback.
-- **Context trimming:** only the most recent stage output travels verbatim;
-  earlier stages travel as summaries within a `context_budget` (default
-  4000 chars), so input tokens no longer grow with pipeline length.
-- **Resume:** `--resume` reuses stages that already passed their gate and
-  replays from the first unfinished stage; resumed stages don't count as
-  new LLM calls, and your sign-off is never carried over — the final gate
-  always re-asks.
-
-Two process rules from the same review are standing practice, not code: run
-every mission mock-first before any live run, and batch repository
-operations (single-commit pushes, verification by commit SHA plus targeted
-spot-checks).
-
-## Adding a role
-
-The role registry is a plain dict in `league_harness/agents.py`. Add an
-entry with a name and system prompt; standing orders are appended
-automatically, and the role is immediately usable as any stage's `"role"`
-(a typo fails fast: unknown roles are rejected up front by validation):
-
-```python
-ROLES["data-scientist"] = {
-    "name": "Hedonism Bot",
-    "prompt": "You are the League's data analyst. Frame everything as an "
-              "experiment. Report metrics with confidence, not vibes.",
-}
-```
-
-## Standing orders (built into every role)
-
-Every role's system prompt embeds these non-negotiable rules, so any adapter
-inherits them: quality over speed; no cutting corners (any workaround is
-explicit and owner-approved, never hidden); "fast but worse" needs the
-mission owner's explicit approval; significant decisions state rationale and
-withstand peer challenge; nothing is published, deployed or released without
-the owner's explicit final sign-off; prototype-first with interface
-sign-off (no interface sign-off, no code; no prototype review, no full
-build — see ADR-009); and peer calling: members may call on each other
-directly for help with the current mission without waiting for the
-owner's input — the caller stays accountable for the outcome, and the
-final gate is untouched.
-
-## Decision record (ADRs)
-
-The short version; full context, options and consequences in
-`docs/architecture.md`. Click to expand:
-
-<details>
-<summary><strong>ADR-001 through ADR-013</strong></summary>
-
-| ADR | Decision |
-|---|---|
-| ADR-001 | Gates are declarative in the mission spec; stages are pluggable, the orchestrator never changes per mission |
-| ADR-002 | JSON specs, stdlib only, run state as plain files on disk (no database, no installs) |
-| ADR-003 | The Mistral adapter paces requests (1s minimum) and retries 429/5xx with exponential backoff |
-| ADR-004 | Lenient output parsing: strip code fences, normalize content lists, salvage with findings instead of crashing |
-| ADR-005 | The final-gate role is the generic `owner`, never a named person |
-| ADR-006 | `tools/make_git_repo.py` hand-builds a valid `.git` object store where the git binary is unavailable |
-| ADR-007 | The default pipeline gains a UAT gate (Fry) between QA and release prep, and an always-pass debrief stage after the human gate |
-| ADR-008 | Cost controls: metered token usage per stage and a summed `cost` block; a `lite` profile; per-stage `model` tiering; trimmed stage context under a `context_budget`; `--resume` from the last passed gate |
-| ADR-009 | Prototype-first gates: a required `interfaces` field, plus `interface-signoff` and `prototype-review` owner gates around a `prototype` stage before the implementer, in both profiles |
-| ADR-010 | ModelPort seam: one transport interface with 11 named adapters (cross-platform Phase 1) |
-| ADR-011 | Memory and latency: curated context, streaming transports, parallel audit group |
-| ADR-012 | Capability negotiation before the first stage, with explicit degraded modes (JSON bounce-back, context chunking) |
-| ADR-013 | Diff-gated prompt export: portable role packs with runtime-config de-personalization (cross-platform Phase 3) |
-
-</details>
-
-## Test suite
-
-Run everything with `python -m unittest discover -s tests` (130 tests across
-10 suites; CI runs them on every push and pull request). The full testing
-and verification record is in [docs/testing.md](docs/testing.md). Click to
-expand:
-
-<details>
-<summary><strong>All 10 suites, 130 tests</strong></summary>
-
-| File | Tests | What it verifies |
-|---|---|---|
-| `tests/test_gates.py` | 8 | each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent `bounce_to`) are rejected |
-| `tests/test_pipeline.py` | 16 | clean runs complete; state files are written; gate failures bounce back and recover; persistent failures block at `max_iterations`; human gate blocks without sign-off and passes with it; mission specs are validated (duplicate stages, path traversal in names); `--adapter` never writes files next to the spec; the default pipeline shape (UAT between QA and release prep, human gate before the debrief, debrief last); the UAT gate bounces to the implementer and recovers; Fry's role is registered; the debrief only runs after sign-off and is recorded; the default pipeline ends with the generic `owner` role at the human gate |
-| `tests/test_cli_eof.py` | 1 | regression: closed stdin at the human gate blocks with exit code 1 and a clear message, no traceback (found in a live run) |
-| `tests/test_cost_controls.py` | 16 | metering: every stage output carries `usage` and `stages.json` ends with a summed `cost` block; profiles: `lite` resolves and runs, unknown profiles and `stages`+`profile` together are rejected; context trimming: recent output verbatim, older stages summarized under the budget, tight budgets drop older stages; resume: passed stages are reused and don't count as new calls, fresh dirs start from scratch, the human gate always re-asks; model tiering: stage and mission `model` reach the adapter |
-| `tests/test_model_ports.py` | 22 | the 11-adapter registry, open-source/local designations, fail-fast config validation, every wire format's request shape/auth/usage against a local stub server, retry-on-429, content normalization, lenient JSON parsing, CLI adapter routing |
-| `tests/test_prototype_gates.py` | 13 | the interface-signoff and prototype-review gates: required `interfaces` field, rejection of bad specs, gate order, prompt `{interfaces}` filling |
-| `tests/test_memory_speed.py` | 15 | streaming (SSE and NDJSON) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental `stages.jsonl` with resume fallback |
-| `tests/test_check_shipping_rules.py` | 10 | the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip |
-| `tests/test_capabilities.py` | 12 | capability negotiation (ADR-012): the negotiated record, the `LEAGUE_CONTEXT_CHARS` budget override and minimum, the JSON bounce-back retry before a `degraded` mark, and explicit context degradation |
-| `tests/test_prompt_export.py` | 17 | the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, `--write` touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand |
-
-</details>
 
 ## Safety rules
 
@@ -538,6 +325,7 @@ approval.
 - `docs/architecture.md` - component layout and the thirteen ADRs
 - `docs/readme-standard.md` - the README standard every League-built project drafts its README with
 - `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
+- `docs/index.html` - the GitHub Pages deep dive: pipeline, adapters, prompt packs, cost controls, ADRs, tests, and the demo runs
 - `docs/prompts.md` - the portable prompt packs: pack list and per-backend usage
 - `prompts/` - the 18 shipped provider-agnostic role packs (cross-platform Phase 3, ADR-013)
 - `.github/workflows/tests.yml` - CI: the full test suite on every push and pull request (Python 3.11/3.12/3.13)

@@ -1,0 +1,14 @@
+{
+  "name": "demo-toc-tool-with-failure",
+  "description": "Demo mission: build a small Python CLI tool, md-toc, that reads a Markdown file and prints a linked table of contents for its headings. Single file, stdlib only, --max-depth option, clear error when the file is missing.",
+  "interfaces": [
+    "cli"
+  ],
+  "max_iterations": 3,
+  "simulate_failures": [
+    {
+      "stage": "test",
+      "times": 1
+    }
+  ]
+}

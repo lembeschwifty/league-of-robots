@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>League of Robots — How it works</title>
+<style>
+  :root{--bg:#0d1117;--panel:#161b22;--text:#e6edf3;--muted:#8b949e;--accent:#58a6ff;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--border:#30363d}
+  @media (prefers-color-scheme: light){:root{--bg:#f6f8fa;--panel:#ffffff;--text:#1f2328;--muted:#57606a;--accent:#0969da;--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e;--border:#d0d7de}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+  .wrap{max-width:880px;margin:0 auto;padding:32px 20px 80px}
+  header{border-bottom:1px solid var(--border);padding-bottom:24px;margin-bottom:32px}
+  h1{font-size:1.9rem;margin:0 0 6px} h1 span{color:var(--muted);font-weight:400;font-size:1.1rem}
+  nav{margin:16px 0 8px;display:flex;flex-wrap:wrap;gap:8px}
+  nav a{color:var(--accent);text-decoration:none;border:1px solid var(--border);border-radius:16px;padding:3px 12px;font-size:.85rem}
+  nav a:hover{background:var(--panel)}
+  h2{font-size:1.35rem;margin:44px 0 10px;padding-top:8px;border-top:1px solid var(--border)}
+  h2:first-of-type{border-top:0}
+  h3{font-size:1.05rem;margin:22px 0 6px}
+  code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  code{background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:1px 5px;font-size:.88em}
+  pre{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:14px;overflow-x:auto;font-size:.83rem;line-height:1.5}
+  pre code{background:none;border:0;padding:0}
+  table{border-collapse:collapse;width:100%;margin:12px 0;font-size:.9rem}
+  th,td{border:1px solid var(--border);padding:6px 10px;text-align:left;vertical-align:top}
+  th{background:var(--panel)}
+  details{border:1px solid var(--border);border-radius:8px;background:var(--panel);margin:10px 0}
+  summary{cursor:pointer;padding:10px 14px;font-weight:600;color:var(--accent)}
+  details>div{padding:0 14px 14px}
+  .go{color:var(--ok);font-weight:600}.nogo{color:var(--bad);font-weight:600}.note{color:var(--warn)}
+  .muted{color:var(--muted)}
+  .card{border:1px solid var(--border);border-left:4px solid var(--accent);border-radius:8px;background:var(--panel);padding:14px 18px;margin:14px 0}
+  footer{margin-top:52px;padding-top:16px;border-top:1px solid var(--border);color:var(--muted);font-size:.85rem}
+  a{color:var(--accent)}
+</style>
+</head>
+<body><div class="wrap">
+
+<header>
+  <h1>League of Robots <span>— how the agent harness works</span></h1>
+  <p class="muted">The deep dive for the <a href="https://github.com/lembeschwifty/league-of-robots">league-of-robots</a> agent harness: every stage, gate and adapter, and two complete demo runs you can reproduce on your own machine with zero keys.</p>
+  <nav>
+    <a href="#pipeline">The pipeline</a>
+    <a href="#demo">Demo run</a>
+    <a href="#demo-failure">Demo: a gate catches a bug</a>
+    <a href="#gates">Gates</a>
+    <a href="#adapters">Adapters</a>
+    <a href="#packs">Prompt packs</a>
+    <a href="#costs">Cost controls</a>
+    <a href="#orders">Standing orders</a>
+    <a href="#adrs">ADRs</a>
+    <a href="#tests">Test suites</a>
+    <a href="#exits">Exit codes</a>
+  </nav>
+</header>
+
+<h2 id="pipeline">The default pipeline, stage by stage</h2>
+<p>A mission is a small JSON file: a <code>name</code>, a plain-language <code>description</code>, the target <code>interfaces</code> (<code>ui</code> and/or <code>cli</code>), and optionally a retry budget (<code>max_iterations</code>, default 3), an <code>adapter</code>, a <code>profile</code> (or a custom <code>stages</code> list — never both). Omit <code>stages</code> and <code>profile</code> and this 13-stage pipeline runs:</p>
+
+<table>
+<tr><th>#</th><th>Stage</th><th>Role</th><th>Gate</th><th>Bounces to</th></tr>
+<tr><td>1</td><td>architect</td><td>The Borax Kid</td><td>none</td><td>–</td></tr>
+<tr><td>2</td><td>interface-signoff</td><td>owner (you)</td><td><code>human</code> — your typed <code>APPROVE</code></td><td>–</td></tr>
+<tr><td>3</td><td>prototype</td><td>Clamps</td><td>none</td><td>–</td></tr>
+<tr><td>4</td><td>prototype-review</td><td>owner (you)</td><td><code>human</code></td><td>–</td></tr>
+<tr><td>5</td><td>implementer</td><td>Clamps</td><td><code>always</code></td><td>–</td></tr>
+<tr><td>6</td><td>test</td><td>Tinny Tim</td><td><code>require_flag</code> (<code>tests_passed</code>)</td><td>implementer</td></tr>
+<tr><td>7</td><td>review</td><td>Robot Santa</td><td><code>require_verdict</code> (<code>GO</code>)</td><td>implementer</td></tr>
+<tr><td>8</td><td>security</td><td>URL</td><td><code>require_verdict</code> (<code>GO</code>)</td><td>implementer</td></tr>
+<tr><td>9</td><td>qa</td><td>Malfunctioning Eddie</td><td><code>require_verdict</code> (<code>GO</code>)</td><td>architect</td></tr>
+<tr><td>10</td><td>uat</td><td>Fry</td><td><code>require_verdict</code> (<code>GO</code>)</td><td>implementer</td></tr>
+<tr><td>11</td><td>release-prep</td><td>Flexo</td><td>none</td><td>–</td></tr>
+<tr><td>12</td><td>final-gate</td><td>owner (you)</td><td><code>human</code></td><td>–</td></tr>
+<tr><td>13</td><td>debrief</td><td>Bender</td><td><code>always</code> (informational)</td><td>–</td></tr>
+</table>
+
+<p>Three things about this shape:</p>
+<ul>
+  <li><strong>Stages 2–4 are the prototype-first gates</strong> (ADR-009): before any production code is generated, you sign off on the declared interfaces and review a prototype. A rejected sign-off blocks the run; <code>--resume</code> replays from that gate.</li>
+  <li><strong>Stages 7 and 8 run concurrently</strong> as one <code>parallel_group: "audit"</code> (ADR-011): one round trip instead of two, gates merged, one shared bounce target.</li>
+  <li><strong>The debrief (stage 13) runs only after your sign-off</strong> and can never block (ADR-007). A blocked release has no debrief.</li>
+</ul>
+
+<h3>After the run: the paper trail</h3>
+<p>Every run writes a folder you can read with nothing but a text editor:</p>
+<pre><code>runs/my-mission/
+  stages.json      every stage output, attempts and gate results
+  stages.jsonl     the same, appended incrementally (O(1) per stage)
+  decisions.md     ADR-style entries: context, options, decision, consequences
+  challenges.md    peer-review rounds: question, answer, outcome</code></pre>
+<p>Adapters return a strict JSON object per stage — <code>summary</code>, <code>verdict</code>, <code>passed</code>, <code>tests_passed</code>, <code>findings</code>, <code>decisions</code>, <code>challenges</code>, <code>artifacts</code>, plus a metered <code>usage</code> block — so the records are data, not prose.</p>
+
+<h2 id="demo">Demo run: building a small tool, end to end</h2>
+<p class="muted">This is a real run of the real harness, reproduced with the offline mock adapter (<code>--auto-approve</code> stands in for the human sign-offs, exactly as it does in CI). The mission asks for <strong>md-toc</strong>, a tiny Python CLI that reads a Markdown file and prints a linked table of contents. Zero API keys, zero cost.</p>
+
+<p>The mission spec (<code>examples/missions/demo-toc-tool.json</code>):</p>
+<pre><code>{
+  "name": "demo-toc-tool",
+  "description": "Demo mission: build a small Python CLI tool, md-toc, that reads
+    a Markdown file and prints a linked table of contents for its headings.
+    Single file, stdlib only, --max-depth option, clear error when the file is missing.",
+  "interfaces": ["cli"],
+  "max_iterations": 3
+}</code></pre>
+
+<p>Run it:</p>
+<pre><code>python -m league_harness.cli run examples/missions/demo-toc-tool.json --auto-approve</code></pre>
+
+<p>The run pauses at each of your three gates, then completes:</p>
+<pre><code>[interface-signoff] Mission targets: cli. Sign off on these interfaces (UI / CLI / both) before any code is generated?
+  (auto-approved)
+[prototype-review] The prototype (cli) is ready for initial review. Approve to proceed to the full build?
+  (auto-approved)
+[final-gate] Release the mission deliverables?
+  (auto-approved)
+{
+  "status": "complete",
+  "stage": null
+}
+cost: 13 LLM calls, 0 input tokens, 0 output tokens
+run artifacts: runs/demo-toc-tool</code></pre>
+
+<p>Each stage files its one-line status into <code>stages.json</code>:</p>
+<pre><code>architect         Requirements clarified, design produced, acceptance criteria defined.
+interface-signoff Stage complete.
+prototype         Feature implemented per the approved design; deviations: none.
+prototype-review  Stage complete.
+implementer       Feature implemented per the approved design; deviations: none.
+test              All acceptance-criteria tests written and passing.
+review            Code review clean: quality, correctness, maintainability all check out.
+security          Audit clean: no vulnerable dependencies, injection risks, secrets or misconfigurations found.
+qa                End-to-end verification of every reported feature complete.
+uat               UAT complete: standard and edge-case user journeys pass with per-scenario verdicts.
+release-prep      Release prepared: build and packaging verified, portable, deploy-ready pending sign-off.
+final-gate        Stage complete.
+debrief           Pipeline coordinated; acceptance criteria tracked; no blockers.</code></pre>
+<p class="muted">With the mock adapter these summaries are placeholders — the point of the demo is the machinery: 13 stages, 3 human gates, 6 quality gates, one paper-trail folder, one cost line. Attach a live adapter and the same machinery does real work.</p>
+
+<h2 id="demo-failure">Demo: a quality gate catches a failing test</h2>
+<p>The mock adapter accepts <code>simulate_failures</code> — directives that make a named stage fail its gate the first N times. Here the test stage fails once (<code>examples/missions/demo-toc-tool-with-failure.json</code>):</p>
+<pre><code>{ ..., "simulate_failures": [{"stage": "test", "times": 1}] }</code></pre>
+<p>Watch the step order the paper trail records:</p>
+<pre><code>capabilities -> architect -> interface-signoff -> prototype -> prototype-review
+  -> implementer -> <span class="nogo">test (NO-GO)</span> -> implementer -> <span class="go">test (GO)</span>
+  -> review -> security -> qa -> uat -> release-prep -> final-gate -> debrief</code></pre>
+<p>What happened, from <code>stages.json</code>:</p>
+<pre><code>test, attempt 1:  verdict=NO-GO  findings=["Simulated failure #1 injected by mission spec."]
+  -> the gate bounced the findings to the implementer (bounce_to: implementer)
+test, attempt 2:  verdict=GO     findings=[]
+  -> re-checked after the fix, passed</code></pre>
+<p>The failure never went forward. It went back to the implementer with the findings attached, was fixed, and was re-verified before the mission was allowed to continue. If it can't be fixed within <code>max_iterations</code>, the mission blocks instead of shipping something broken.</p>
+
+<h2 id="gates">Gates and bounce-back routing</h2>
+<table>
+<tr><th>Type</th><th>Passes when</th><th>Typical use</th></tr>
+<tr><td><code>always</code></td><td>unconditionally</td><td>informational stages (the debrief)</td></tr>
+<tr><td><code>require_flag</code></td><td>a named boolean field is <code>true</code></td><td>test stages (<code>tests_passed</code>)</td></tr>
+<tr><td><code>require_verdict</code></td><td>the output verdict matches (e.g. <code>GO</code>)</td><td>review, security, QA, UAT</td></tr>
+<tr><td><code>human</code></td><td>the owner types APPROVE at the prompt</td><td>the final release gate</td></tr>
+</table>
+<p>A failed gate with a <code>bounce_to</code> routes the findings back to that stage as feedback, up to <code>max_iterations</code>, then blocks. A failed gate without <code>bounce_to</code> blocks immediately.</p>
+<div class="card"><strong>Field-tested lesson:</strong> define what gate flags mean in the stage task text (e.g. <em>"set tests_passed=true only when all tests are written AND passing"</em>). Real models read flags literally; ambiguous definitions cause legitimate blocks.</div>
+
+<h2 id="adapters">The 11 adapters</h2>
+<p>Two layers (ADR-010): a transport seam (<code>league_harness/model_ports.py</code>, one <code>ModelPort</code> per wire-format family) and a shared <code>StageAdapter</code> that builds the stage prompt, enforces the strict JSON output contract and meters usage for every backend. Config is environment variables only — never paste keys into mission specs or chat. Localhost endpoints never require a key, every live adapter validates its env config when the run starts (fail fast with a clear message), all ports share the same pacing (1s minimum interval) and exponential backoff on 429/5xx, and all meter token usage. Reasoning-model thinking blocks are normalized away so gates judge the answer, not the scratchpad.</p>
+
+<details><summary>Every adapter and its configuration</summary><div>
+<ul>
+  <li><code>mock</code> (default): deterministic, offline, zero keys; <code>simulate_failures</code> injects gate failures to test routing. Suitable for CI.</li>
+  <li><code>mistral</code>: calls api.mistral.ai. Config: <code>MISTRAL_API_KEY</code> (required), <code>MISTRAL_MODEL</code> (default <code>mistral-large-latest</code>), <code>MISTRAL_BASE_URL</code>.</li>
+  <li><code>anthropic</code>: Anthropic Messages API. Config: <code>ANTHROPIC_API_KEY</code>, <code>ANTHROPIC_MODEL</code> (default <code>claude-sonnet-4-5</code>), <code>ANTHROPIC_BASE_URL</code>.</li>
+  <li><code>google</code>: Gemini generateContent. Config: <code>GEMINI_API_KEY</code>, <code>GOOGLE_MODEL</code> (default <code>gemini-2.5-flash</code>), <code>GOOGLE_BASE_URL</code>.</li>
+  <li><code>ollama</code> (<em>open-source / local</em>): Ollama's native <code>/api/chat</code>, localhost by default, no key. Config: <code>OLLAMA_URL</code>, <code>OLLAMA_MODEL</code>.</li>
+  <li><code>openai-compat</code> (<em>open-source / local</em>): any OpenAI-compatible endpoint — vLLM, llama.cpp, LM Studio, OpenRouter. Config: <code>OPENAI_BASE_URL</code> (required), <code>OPENAI_MODEL</code>, <code>OPENAI_API_KEY</code> (only when remote).</li>
+  <li><code>openclaw</code> (<em>open-source / local</em>): an OpenClaw Gateway's OpenAI-compatible chat/completions endpoint. Enable <code>gateway.http.endpoints.chatCompletions</code> in your OpenClaw config; keep it loopback-only. No model needed — the gateway routes to your configured agent. Config: <code>OPENCLAW_URL</code>, <code>OPENCLAW_TOKEN</code> (when gateway auth is on).</li>
+  <li><code>qwen</code> (<em>open-source model</em>): Qwen via DashScope's OpenAI-compatible endpoint. Config: <code>QWEN_API_KEY</code>, <code>QWEN_MODEL</code> (default <code>qwen-max</code>).</li>
+  <li><code>deepseek</code> (<em>open-source model</em>): DeepSeek's OpenAI-compatible API. Config: <code>DEEPSEEK_API_KEY</code>, <code>DEEPSEEK_MODEL</code> (default <code>deepseek-chat</code>).</li>
+  <li><code>glm</code> (<em>open-source model</em>): GLM (Z.ai / Zhipu). Config: <code>GLM_API_KEY</code>, <code>GLM_MODEL</code> (default <code>glm-5.3-flash</code>).</li>
+  <li><code>kimi</code> (<em>open-source model</em>): Kimi K3 (Moonshot). Config: <code>KIMI_API_KEY</code>, <code>KIMI_MODEL</code> (default <code>kimi-k3</code>).</li>
+</ul>
+<pre><code># Example: run a mission on a local Ollama model
+OLLAMA_MODEL=qwen3:14b python -m league_harness.cli run mission.json --adapter ollama</code></pre>
+</div></details>
+
+<details><summary>Streaming and latency controls (ADR-011)</summary><div>
+<p>Every live port streams by default (<code>LEAGUE_STREAM=0</code> opts out), so long generations are observable and a hung backend is visible immediately instead of after a 240s timeout. <code>LEAGUE_MAX_OUTPUT_CHARS</code> (default 100000) caps a single stage's generated text. Local endpoints get a 2s pre-flight probe before the first call: a dead local server fails in seconds with a clear message. Consecutive stages sharing a <code>"parallel_group"</code> run concurrently with merged gates and one shared bounce target.</p>
+</div></details>
+
+<details><summary>Capability negotiation and degraded modes (ADR-012)</summary><div>
+<p>Every adapter is negotiated before the first stage (streaming, JSON mode, context and output limits); the negotiated record is the first entry in the run's paper trail. <code>LEAGUE_CONTEXT_CHARS</code> (default 60000) overrides the context budget; budgets below the 4000-char minimum viable prompt are rejected fail-fast. A reply that fails JSON parsing gets one bounce-back retry — the full original prompt plus the rejection — before the stage is marked <code>degraded</code>. An oversized prompt degrades explicitly: oversized entries are chunked once with honest markers, older stages drop only after, and the stage output records <code>context_degraded</code> with the exact actions taken.</p>
+</div></details>
+
+<div class="card"><strong>Honest limits:</strong> the mock adapter exercises the pipeline, gates and paper trail, but its stage outputs are placeholders — it does not design, build or judge anything; real work needs a live adapter. If a live adapter itself fails (bad key, network down after retries), the stage is not crashed: the output is recorded as a NO-GO with the error as a finding, so gates bounce or block on real information.</div>
+
+<h2 id="packs">Portable prompt packs</h2>
+<p>The League role skills live as Vibe skills and stay <strong>canonical</strong> there. The <code>export-prompts</code> subcommand (ADR-013) exports them as provider-agnostic <code>prompts/&lt;role&gt;.md</code> packs you can feed as system prompts to any chat-completions endpoint:</p>
+<pre><code># check-only (default): report drift, write nothing, exit 1 on drift
+python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out prompts
+
+# write: refresh only changed packs, remove packs whose skill disappeared
+python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out prompts --write</code></pre>
+<p>The export is <strong>diff-gated</strong>: unchanged packs are never touched (mtime preserved), and check-only mode exits 1 when committed packs lag the skills, so CI can enforce freshness. Each pack is transformed for use outside the Vibe runtime: wrapper lines stripped, frontmatter normalized to single-line <code>name:</code> / <code>description:</code> keys, provenance header pointing back to the canonical skill.</p>
+<p><strong>De-personalization is runtime configuration only:</strong> the forbidden name pattern comes from the <code>OWNER_NAME</code> env var or <code>--pattern</code>, never from the repo; an unconfigured run prints a visible <code>SKIPPED</code> line instead of silently passing. The repo ships the first export snapshot of all 18 packs; the full list and per-backend usage is in <a href="https://github.com/lembeschwifty/league-of-robots/blob/main/docs/prompts.md">docs/prompts.md</a>.</p>
+
+<h2 id="costs">Cost controls</h2>
+<ul>
+  <li><strong>Metering:</strong> every stage output carries a <code>usage</code> block (<code>input_tokens</code>, <code>output_tokens</code>, <code>model</code>); <code>stages.json</code> ends with a summed <code>cost</code> block, and the CLI prints <code>cost: N LLM calls, X input tokens, Y output tokens</code> after every run. The debrief reads it from data, not estimates.</li>
+  <li><strong>Lite profile:</strong> <code>"profile": "lite"</code> runs a 10-stage bench for small missions (review absorbs the security checklist, QA absorbs UAT and release checks); every quality verdict still gates before your sign-off.</li>
+  <li><strong>Model tiering:</strong> a stage (or the whole mission) can set <code>"model"</code>, so routine stages run on a cheap model and judgment stages on a strong one. <code>MISTRAL_MODEL</code> stays the fallback.</li>
+  <li><strong>Context trimming:</strong> only the most recent stage output travels verbatim; earlier stages travel as summaries within a <code>context_budget</code> (default 4000 chars), so input tokens no longer grow with pipeline length.</li>
+  <li><strong>Resume:</strong> <code>--resume</code> reuses stages that already passed their gate and replays from the first unfinished stage; resumed stages don't count as new LLM calls, and your sign-off is never carried over — the final gate always re-asks.</li>
+</ul>
+<p class="muted">Two process rules from the same review are standing practice, not code: run every mission mock-first before any live run, and batch repository operations (single-commit pushes, verification by commit SHA plus targeted spot-checks).</p>
+
+<h2 id="orders">Standing orders (built into every role)</h2>
+<p>Every role's system prompt embeds these non-negotiable rules, so any adapter inherits them:</p>
+<ul>
+  <li><strong>Quality over speed:</strong> no cutting corners, no skipped verification, no deferred known issues.</li>
+  <li><strong>No cutting corners:</strong> do it the proper way; if that is genuinely impossible, say so and get the owner's approval for any workaround, never a hidden one.</li>
+  <li><strong>Best over fastest:</strong> "fast but worse" requires the mission owner's explicit approval.</li>
+  <li><strong>Decision scrutiny:</strong> significant decisions state rationale and withstand peer challenge; authority ("because I decided") is not an answer.</li>
+  <li><strong>Nothing ships without sign-off:</strong> nothing is published, deployed, or released without the mission owner's explicit final sign-off.</li>
+  <li><strong>Prototype-first with interface sign-off:</strong> before any production code is generated, the owner signs off on the target interfaces (UI / CLI / both), and a prototype is delivered for the owner's initial review before the full build. No interface sign-off, no code; no prototype review, no full build (ADR-009).</li>
+  <li><strong>Peer calling:</strong> any member may call on fellow members directly for help with the current mission, without waiting for the mission owner's input; the calling member stays accountable, the call inherits all standing orders, and nothing ships without the owner's final sign-off.</li>
+</ul>
+
+<h2 id="adrs">Decision record (ADRs)</h2>
+<details><summary>ADR-001 through ADR-013</summary><div>
+<table>
+<tr><th>ADR</th><th>Decision</th></tr>
+<tr><td>ADR-001</td><td>Gates are declarative in the mission spec; stages are pluggable, the orchestrator never changes per mission</td></tr>
+<tr><td>ADR-002</td><td>JSON specs, stdlib only, run state as plain files on disk (no database, no installs)</td></tr>
+<tr><td>ADR-003</td><td>The Mistral adapter paces requests (1s minimum) and retries 429/5xx with exponential backoff</td></tr>
+<tr><td>ADR-004</td><td>Lenient output parsing: strip code fences, normalize content lists, salvage with findings instead of crashing</td></tr>
+<tr><td>ADR-005</td><td>The final-gate role is the generic <code>owner</code>, never a named person</td></tr>
+<tr><td>ADR-006</td><td><code>tools/make_git_repo.py</code> hand-builds a valid <code>.git</code> object store where the git binary is unavailable</td></tr>
+<tr><td>ADR-007</td><td>The default pipeline gains a UAT gate (Fry) between QA and release prep, and an always-pass debrief stage after the human gate</td></tr>
+<tr><td>ADR-008</td><td>Cost controls: metered token usage per stage and a summed <code>cost</code> block; a <code>lite</code> profile; per-stage <code>model</code> tiering; trimmed stage context under a <code>context_budget</code>; <code>--resume</code> from the last passed gate</td></tr>
+<tr><td>ADR-009</td><td>Prototype-first gates: a required <code>interfaces</code> field, plus <code>interface-signoff</code> and <code>prototype-review</code> owner gates around a <code>prototype</code> stage before the implementer, in both profiles</td></tr>
+<tr><td>ADR-010</td><td>ModelPort seam: one transport interface with 11 named adapters (cross-platform Phase 1)</td></tr>
+<tr><td>ADR-011</td><td>Memory and latency: curated context, streaming transports, parallel audit group</td></tr>
+<tr><td>ADR-012</td><td>Capability negotiation before the first stage, with explicit degraded modes (JSON bounce-back, context chunking)</td></tr>
+<tr><td>ADR-013</td><td>Diff-gated prompt export: portable role packs with runtime-config de-personalization (cross-platform Phase 3)</td></tr>
+</table>
+<p>Full context, options and consequences in <a href="https://github.com/lembeschwifty/league-of-robots/blob/main/docs/architecture.md">docs/architecture.md</a>.</p>
+</div></details>
+
+<h2 id="tests">Test suites</h2>
+<p><code>python -m unittest discover -s tests</code> runs 130 tests across 10 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
+<details><summary>All 10 suites, 130 tests</summary><div>
+<table>
+<tr><th>File</th><th>Tests</th><th>What it verifies</th></tr>
+<tr><td><code>test_gates.py</code></td><td>8</td><td>each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent <code>bounce_to</code>) are rejected</td></tr>
+<tr><td><code>test_pipeline.py</code></td><td>16</td><td>clean runs complete; state files are written; gate failures bounce back and recover; persistent failures block at <code>max_iterations</code>; human gate blocks without sign-off and passes with it; mission specs are validated (duplicate stages, path traversal in names); <code>--adapter</code> never writes files next to the spec; the default pipeline shape (UAT between QA and release prep, human gate before the debrief, debrief last); the UAT gate bounces to the implementer and recovers; Fry's role is registered; the debrief only runs after sign-off and is recorded; the default pipeline ends with the generic <code>owner</code> role at the human gate</td></tr>
+<tr><td><code>test_cli_eof.py</code></td><td>1</td><td>regression: closed stdin at the human gate blocks with exit code 1 and a clear message, no traceback (found in a live run)</td></tr>
+<tr><td><code>test_cost_controls.py</code></td><td>16</td><td>metering: every stage output carries <code>usage</code> and <code>stages.json</code> ends with a summed <code>cost</code> block; profiles: <code>lite</code> resolves and runs, unknown profiles and <code>stages</code>+<code>profile</code> together are rejected; context trimming: recent output verbatim, older stages summarized under the budget, tight budgets drop older stages; resume: passed stages are reused and don't count as new calls, fresh dirs start from scratch, the human gate always re-asks; model tiering: stage and mission <code>model</code> reach the adapter</td></tr>
+<tr><td><code>test_model_ports.py</code></td><td>22</td><td>the 11-adapter registry, open-source/local designations, fail-fast config validation, every wire format's request shape/auth/usage against a local stub server, retry-on-429, content normalization, lenient JSON parsing, CLI adapter routing</td></tr>
+<tr><td><code>test_prototype_gates.py</code></td><td>13</td><td>the interface-signoff and prototype-review gates: required <code>interfaces</code> field, rejection of bad specs, gate order, prompt <code>{interfaces}</code> filling</td></tr>
+<tr><td><code>test_memory_speed.py</code></td><td>15</td><td>streaming (SSE and NDJSON) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental <code>stages.jsonl</code> with resume fallback</td></tr>
+<tr><td><code>test_check_shipping_rules.py</code></td><td>10</td><td>the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip</td></tr>
+<tr><td><code>test_capabilities.py</code></td><td>12</td><td>capability negotiation (ADR-012): the negotiated record, the <code>LEAGUE_CONTEXT_CHARS</code> budget override and minimum, the JSON bounce-back retry before a <code>degraded</code> mark, and explicit context degradation</td></tr>
+<tr><td><code>test_prompt_export.py</code></td><td>17</td><td>the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, <code>--write</code> touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand</td></tr>
+</table>
+<p>The complete testing and verification record is in <a href="https://github.com/lembeschwifty/league-of-robots/blob/main/docs/testing.md">docs/testing.md</a>.</p>
+</div></details>
+
+<h2 id="exits">Exit codes and safety</h2>
+<table>
+<tr><th>Code</th><th>Meaning</th></tr>
+<tr><td>0</td><td>mission complete (every gate passed, including your sign-off, and the debrief was recorded)</td></tr>
+<tr><td>1</td><td>mission blocked: a gate failed without a bounce target, <code>max_iterations</code> was exceeded, or sign-off was not given</td></tr>
+<tr><td>2</td><td>invalid mission spec: the mission file failed validation (bad gates, duplicate stages, unknown roles, missing <code>interfaces</code>); the CLI prints a clean error instead of a traceback</td></tr>
+</table>
+<p><code>--auto-approve</code> skips interactive sign-off and is for CI and testing only. Nothing is ever published, deployed, or released without the owner's explicit approval.</p>
+
+<footer>
+  Documentation owner: Robot 1-X, League of Robots. Demo runs executed against the harness source at v0.6.0 + Unreleased (Python 3.12, mock adapter, <code>--auto-approve</code>, Nov 29 2026). Feedback: open an issue in <a href="https://github.com/lembeschwifty/league-of-robots">the repository</a>.
+</footer>
+
+</div></body>
+</html>

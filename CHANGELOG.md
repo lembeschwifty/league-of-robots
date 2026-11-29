@@ -17,6 +17,17 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **GitHub Pages deep dive**: `docs/index.html`, a self-contained site
+  (enable via Settings → Pages → deploy from the main branch, /docs
+  folder) carrying the full technical detail: the 13-stage pipeline, gate
+  mechanics, all 11 adapters' configuration, the portable prompt packs,
+  cost controls, standing orders, all 13 ADRs and all 130 tests per
+  suite — plus two demo runs executed for real against the harness source
+  with the mock adapter and `--auto-approve` (Nov 29 2026): a happy-path
+  build of a small CLI tool (`examples/missions/demo-toc-tool.json`, 13
+  calls, complete) and the same mission with a simulated test failure
+  (`examples/missions/demo-toc-tool-with-failure.json`) showing the
+  test → implementer → test bounce-back (15 calls, complete).
 - **Peer calling standing order**: any member may call on fellow members
   directly for help with the current mission, without waiting for the
   mission owner's input — the calling member stays accountable for the
@@ -58,6 +69,11 @@ Dates are YYYY-MM-DD.
   per-backend usage) and a README section.
 
 ### Changed
+- **README slimmed (Don Bot pass, owner request)**: the adapters,
+  prompt-packs, cost-controls, adding-a-role, standing-orders, ADR and
+  test-suite sections moved to the GitHub Pages site (facts unchanged,
+  ~14 KB shorter); a "Going deeper" section and inline links point to
+  the site; `--adapter` and repository-map references updated.
 - README flowchart redesigned for comprehension (owner request, Nov 29
   2026): nine plain-language nodes instead of ten numbered stage boxes -
   describe the task, plan + prototype with your approval, build, the
