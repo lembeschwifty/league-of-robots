@@ -68,6 +68,22 @@ class TransformTests(unittest.TestCase):
         self.assertIn("the mission owner", out)
         self.assertIn("the mission owner's deputy", out)
 
+    def test_de_personalize_drops_initialism_period_before_lowercase(self):
+        # "Name B. says" must not become "the mission owner. says" —
+        # the abbreviation period belongs to the name, not the sentence.
+        out, checked = prompt_export.de_personalize(
+            "Load when Test Owner. says hello. Reports to Test Owner.\nNext.",
+            "Test Owner")
+        self.assertTrue(checked)
+        self.assertIn("the mission owner says hello", out)
+        self.assertIn("the mission owner.\n", out)  # sentence end keeps period
+        self.assertNotIn("owner. says", out)
+
+    def test_de_personalize_keeps_sentence_end_period(self):
+        out, _ = prompt_export.de_personalize(
+            "It belongs to Test Owner.\nNew sentence.", "Test Owner")
+        self.assertIn("the mission owner.\n", out)
+
     def test_de_personalize_without_pattern_is_visible_skip(self):
         text = "Reports to Test Owner."
         out, checked = prompt_export.de_personalize(text, None)

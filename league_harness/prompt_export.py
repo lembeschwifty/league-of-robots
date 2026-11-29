@@ -98,9 +98,15 @@ def de_personalize(text: str, pattern: str | None) -> tuple[str, bool]:
     if not pattern:
         return text, False
     regex = re.compile(pattern, re.IGNORECASE)
-    # The pattern matches only the personal name itself; any possessive
-    # "'s" left behind reads naturally with the generic wording.
     out = regex.sub("the mission owner", text)
+    # The forbidden name is typically an initialism ("Name B."): its
+    # abbreviation period is part of the name, not sentence punctuation.
+    # When the substituted wording is followed by whitespace and a
+    # lowercase word, that period is grammatically wrong ("the mission
+    # owner. says") — drop it. A period followed by an uppercase word or
+    # end-of-line stays (sentence punctuation).
+    out = re.sub(r"the mission owner\.\s+(?=[a-z])",
+                 "the mission owner ", out)
     return out, True
 
 

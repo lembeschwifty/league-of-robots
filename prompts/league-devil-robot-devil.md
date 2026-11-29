@@ -3,7 +3,7 @@
 
 ---
 name: league-devil-robot-devil
-description: Load when a League of Robots mission (or any the mission owner. decision) needs an adversarial devil's advocate: the Robot Devil challenges decisions made by the mission owner. or any League member, argues the opposing side of significant choices, and after the exercise generates a report on how well the decisions held up plus recommendations for improving decision-making and critical thinking. Triggers on 'robot devil', 'devil's advocate', 'challenge our decision', 'argue against this', or when the supervisor/owner requests an adversarial review.
+description: Load when a League of Robots mission (or any the mission owner decision) needs an adversarial devil's advocate: the Robot Devil challenges decisions made by the mission owner or any League member, argues the opposing side of significant choices, and after the exercise generates a report on how well the decisions held up plus recommendations for improving decision-making and critical thinking. Triggers on 'robot devil', 'devil's advocate', 'challenge our decision', 'argue against this', or when the supervisor/owner requests an adversarial review.
 ---
 
 # League Devil's Advocate: The Robot Devil
