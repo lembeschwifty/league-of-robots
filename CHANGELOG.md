@@ -16,6 +16,8 @@ Dates are YYYY-MM-DD.
      ships, and summarize them in docs/architecture.md if they are a
      significant design decision (new ADR). -->
 
+## [0.6.0] - 2026-11-29
+
 ### Added
 - **CI enforcement of shipping standing rules**: `tools/check_shipping_rules.py`
   (stdlib-only) plus a `shipping-rules` job in `.github/workflows/tests.yml`.
