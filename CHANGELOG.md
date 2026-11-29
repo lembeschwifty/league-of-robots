@@ -28,6 +28,19 @@ Dates are YYYY-MM-DD.
   updated to match.
 
 ### Changed
+- **README friendliness pass (owner request, Nov 29 2026)**: the README
+  dropped its two run-transcript drop-downs and its long accessibility
+  footnote (the deep-dive site already carries the run demos, and the
+  failure demo gained the step-order line so no fact was lost), trimmed the
+  quick-start to the one command that matters plus one sentence pointing at
+  `validate` / `lite` / `--resume`, and shortened the paper-trail and
+  verification-footer prose (13.6 KB to 12.1 KB, facts unchanged). Stale
+  counts corrected everywhere (they had drifted in a parallel session):
+  149 tests across 11 suites (counted per suite in the source, including
+  `test_customization.py`), 20 prompt packs, fourteen ADRs. The
+  "Customizing the team" README section and the site's `#custom` section
+  were restored after a parallel rewrite dropped them while the feature
+  and its tests remained shipped (ADR-014 is in `docs/architecture.md`).
 - **Standing order: Task completion (owner's decision)**: once a member
   completes its task, it can safely go about its business — completion
   ends its duties for the mission (no lingering on standby, no monitoring

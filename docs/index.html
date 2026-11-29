@@ -46,6 +46,7 @@
   <nav>
     <a href="#walkthrough">Walk the flow</a>
     <a href="#spec">Mission spec</a>
+    <a href="#custom">Customizing</a>
     <a href="#pipeline">The pipeline</a>
     <a href="#demo">Demo run</a>
     <a href="#demo-failure">Demo: a gate catches a bug</a>
@@ -191,6 +192,39 @@
 <tr><td><code>MISTRAL_MODEL</code></td><td><code>mistral-large-latest</code></td><td>fallback when no model is set</td></tr>
 <tr><td>API pacing</td><td>1 request / second minimum</td><td>429/5xx and socket timeouts retried with backoff</td></tr>
 </table>
+<h2 id="custom">Customizing the team</h2>
+<p>Everything about the run was already mission-configurable — stages, gates, profiles, adapters, models, budgets. Two optional mission-spec keys close the last gap: the roster and the orders (ADR-014).</p>
+<h3><code>roles</code>: add a member or re-prompt a built-in</h3>
+<p>An object mapping role keys to definitions: <code>"prompt"</code> (required — the member's job) and <code>"name"</code> (optional display name, defaults to the key). Use it in any stage's <code>"role"</code> field like a built-in.</p>
+<ul>
+  <li>Keys: 1-32 chars of lowercase letters, digits and <code>-</code> (e.g. <code>data-scientist</code>).</li>
+  <li>Built-in roles may be re-prompted — except <code>owner</code>, which is protected: the owner role is the final gate, for every mission.</li>
+  <li>Strictly additive: the built-in roster is never removed; customs merge on top, per mission.</li>
+  <li>Fail-fast: an unknown role in a stage is rejected at <code>validate</code> (exit 2), not mid-run.</li>
+</ul>
+<h3><code>extra_orders</code>: mission-specific standing orders</h3>
+<p>A non-empty list of strings appended verbatim after the shared standing orders, under a "Mission-specific standing orders" label. The base orders are immutable — every custom member still inherits "nothing ships without the owner's sign-off" — and the human gates are enforced by the pipeline structurally, so the safety posture cannot be prompted away.</p>
+<pre><code>{
+  "name": "custom-role-mission",
+  "description": "Build the thing with a custom specialist on the team.",
+  "interfaces": ["cli"],
+  "roles": {
+    "data-scientist": {
+      "prompt": "You profile the input data, state assumptions, and quantify uncertainty; every number you report carries its source."
+    }
+  },
+  "extra_orders": [
+    "Cite the source of every number reported in this mission."
+  ],
+  "stages": [
+    {"name": "analyze", "role": "data-scientist", "task": "Profile the input data and state assumptions."},
+    {"name": "build", "role": "implementer", "task": "Build it."},
+    {"name": "final-gate", "role": "owner",
+     "gate": {"type": "human", "prompt": "Release the mission deliverables?"}}
+  ]
+}</code></pre>
+<p>The runnable version ships at <code>examples/missions/custom-role-mission.json</code> (offline demo mode runs it without keys).</p>
+
 <h2 id="pipeline">The default pipeline, stage by stage</h2>
 <p>A mission is a small JSON file: a <code>name</code>, a plain-language <code>description</code>, the target <code>interfaces</code> (<code>ui</code> and/or <code>cli</code>), and optionally a retry budget (<code>max_iterations</code>, default 3), an <code>adapter</code>, a <code>profile</code> (or a custom <code>stages</code> list — never both). Omit <code>stages</code> and <code>profile</code> and this 13-stage pipeline runs:</p>
 
@@ -285,6 +319,7 @@ debrief           Pipeline coordinated; acceptance criteria tracked; no blockers
   -> the gate bounced the findings to the implementer (bounce_to: implementer)
 test, attempt 2:  verdict=GO     findings=[]
   -> re-checked after the fix, passed</code></pre>
+<p>Seen as a step order, the whole run reads: <code>architect -&gt; interface-signoff -&gt; prototype -&gt; prototype-review -&gt; implementer -&gt; test -&gt; implementer -&gt; test -&gt; review -&gt; security -&gt; qa -&gt; uat -&gt; release-prep -&gt; final-gate -&gt; debrief</code>, outcome: complete. Notice <code>test -&gt; implementer -&gt; test</code>: the gate caught the failure, returned the work with the findings attached, and re-checked it.</p>
 <p>The failure never went forward. It went back to the implementer with the findings attached, was fixed, and was re-verified before the mission was allowed to continue. If it can't be fixed within <code>max_iterations</code>, the mission blocks instead of shipping something broken.</p>
 
 <h2 id="gates">Gates and bounce-back routing</h2>
@@ -383,8 +418,8 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 </div></details>
 
 <h2 id="tests">Test suites</h2>
-<p><code>python -m unittest discover -s tests</code> runs 132 tests across 10 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
-<details><summary>All 10 suites, 132 tests</summary><div>
+<p><code>python -m unittest discover -s tests</code> runs 149 tests across 11 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
+<details><summary>All 11 suites, 149 tests</summary><div>
 <table>
 <tr><th>File</th><th>Tests</th><th>What it verifies</th></tr>
 <tr><td><code>test_gates.py</code></td><td>8</td><td>each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent <code>bounce_to</code>) are rejected</td></tr>
@@ -397,6 +432,7 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td><code>test_check_shipping_rules.py</code></td><td>10</td><td>the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip</td></tr>
 <tr><td><code>test_capabilities.py</code></td><td>12</td><td>capability negotiation (ADR-012): the negotiated record, the <code>LEAGUE_CONTEXT_CHARS</code> budget override and minimum, the JSON bounce-back retry before a <code>degraded</code> mark, and explicit context degradation</td></tr>
 <tr><td><code>test_prompt_export.py</code></td><td>19</td><td>the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, <code>--write</code> touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand</td></tr>
+<tr><td><code>test_customization.py</code></td><td>17</td><td>mission-level customization (ADR-014): custom roles and extra orders validate and apply; the owner role is protected; bad keys, empty prompts and empty orders are rejected; an end-to-end run with a custom role and extra orders reaches the adapter with the base orders still embedded</td></tr>
 </table>
 <p>The complete testing and verification record is in <a href="https://github.com/lembeschwifty/league-of-robots/blob/main/docs/testing.md">docs/testing.md</a>.</p>
 </div></details>

@@ -6,7 +6,7 @@ This agent harness organizes a team of AI assistants — each with a specific jo
 to complete a task for you on any of 11 model backends (including free local
 models), checks their work at quality gates on every step, records every
 decision, challenge and measured cost in an on-disk paper trail, and exports
-its 19 roles as portable prompt packs — and it never finishes anything
+its whole roster as 20 portable prompt packs — and it never finishes anything
 without asking you for a final OK.
 
 It was built for people who want AI to do more of the work, but want quality
@@ -34,7 +34,7 @@ The highlights, from using it on real missions:
 7. **Costs stay visible and bounded.** Metered tokens per stage, a lite
    profile for small jobs, per-stage model tiering, context trimming,
    and `--resume` to continue a blocked run without paying twice.
-8. **It verifies itself.** 132 tests plus CI on every push and PR, and
+8. **It verifies itself.** 149 tests plus CI on every push and PR, and
    standing rules (changelog, de-personalization) enforced mechanically
    by that same CI.
 
@@ -58,12 +58,11 @@ Prefer clicking through it? The
 [interactive mission-flow walkthrough](https://lembeschwifty.github.io/league-of-robots/#walkthrough)
 on the deep-dive site lets you follow the path yourself.
 
-Node colors, paired with labels: **blue = team work** · **amber = your decision** · **green = quality checks** · **teal = done** · **red =
-blocked**. The diagram is a hand-drawn SVG (`docs/mission-flow.svg`), not Mermaid: full
-screen-reader support (a `<title>` and a long `<desc>` inside the SVG, plus
-the alt text above), computed-contrast colors (every text/fill pair is at
-least 7:1), a transparent background that follows GitHub light and dark themes, and the
-labels below so no meaning rests on color alone.
+Node colors, always paired with labels: **blue = team work** · **amber =
+your decision** · **green = quality checks** · **teal = done** · **red =
+blocked**. The diagram is a hand-drawn SVG (`docs/mission-flow.svg`) with
+full screen-reader support, computed-contrast colors and a transparent
+background, so it stays readable in GitHub light and dark themes.
 
 **If any check fails, the work goes back to be fixed, not forward to be
 shipped — and the release gate is always a person: you.**
@@ -74,50 +73,17 @@ deep dive — including a runnable demo mission — is on the
 
 ## What a run looks like
 
-Every run prints one status line per stage, then stops at the final gate and
-waits for your typed sign-off. After your sign-off, the debrief stage files
-the post-deployment record: what happened end to end, which issues were
-found and solved, the total cost to deploy, and recommendations.
+Every run prints one friendly status line per stage, then stops at the final
+gate and waits for your typed sign-off — `APPROVE` finishes the mission,
+anything else blocks it, and a blocked release leaves nothing shipped.
+After your sign-off, the debrief stage writes the post-deployment record:
+what happened end to end, which issues were found and solved, the total
+cost to deploy, and recommendations.
 
-<details>
-<summary><strong>See a full run's output</strong></summary>
-
-```text
-Mission: example-mission
-- architect: Requirements clarified, design produced, acceptance criteria defined.
-- implementer: Feature implemented per the approved design; deviations: none.
-- test: All acceptance-criteria tests written and passing.
-- review: Code review clean: quality, correctness, maintainability all check out.
-- security: Audit clean: no vulnerable dependencies, injection risks, secrets or misconfigurations found.
-- qa: End-to-end verification of every reported feature complete.
-- uat: UAT complete: standard and edge-case user journeys pass with per-scenario verdicts.
-- release-prep: Release prepared: build and packaging verified, portable, deploy-ready pending sign-off.
-- final-gate: Stage complete.
-
-[final-gate] Release the mission deliverables?
-Type APPROVE to sign off (anything else blocks): APPROVE
-{
-  "status": "complete",
-  "stage": null
-}
-```
-
-</details>
-
-<details>
-<summary><strong>A real send-back: a test failure caught by a gate</strong></summary>
-
-```text
-step order: architect -> interface-signoff -> prototype -> prototype-review -> implementer -> test -> implementer -> test -> review -> security -> qa -> uat -> release-prep -> final-gate -> debrief
-outcome:    complete
-```
-
-Notice `test -> implementer -> test`: the gate caught the failure, returned the
-work to the implementer with the findings, and re-checked it. If the problem
-can't be fixed after a few tries, the mission stops instead of shipping
-something broken.
-
-</details>
+Two real runs — a happy path, and the same mission where a quality gate
+catches a failing test and bounces it back — are on the
+[GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#demo),
+reproduced step by step.
 
 ## Trying it yourself
 
@@ -131,23 +97,14 @@ Open a terminal in this folder:
 # Watch a full run, no accounts or keys needed (offline demo mode)
 python -m league_harness.cli run examples/missions/example-mission.json
 
-# Check that a mission file is valid before running it
-python -m league_harness.cli validate examples/missions/example-mission.json
-
-# Run the automated tests (132 of them; CI runs them on every push and PR)
-python -m unittest discover -s tests
-
-# Small task? Run the lite profile instead of the full bench
-python -m league_harness.cli run examples/missions/lite-mission.json
-
-# A run got blocked at your gate? Resume where it left off (passed stages
-# are reused; sign-off is always re-asked)
-python -m league_harness.cli run mission.json --resume
+# Use your own task: copy that file, change "description", run it again
 ```
 
 During the run, the program pauses at the final gate. Type `APPROVE` to
-finish, or anything else to stop. To use your own task: copy the example
-mission file, change `"description"`, and run it.
+finish, or anything else to stop. Also handy: `validate` checks a mission
+file before you run it, the `lite` profile runs a smaller bench for small
+jobs, and `--resume` continues a blocked run without repeating stages that
+already passed — details on [the site](https://lembeschwifty.github.io/league-of-robots/#pipeline).
 
 ## The team and what each member does
 
@@ -173,20 +130,13 @@ the code, Eddie the features; Fry that it works for humans.
 
 ## After each run: the paper trail
 
-Every run writes a folder you can open and read — what every step said and
-did (including retries), the important choices with reasons, and where team
-members questioned each other's decisions. A run folder is named after the
-mission (`runs/my-mission/` by default, or wherever `--out` points):
-
-```text
-runs/my-mission/
-  stages.json      every stage output, with attempts and gate results
-  decisions.md     ADR-style entries: context, options, decision, consequences
-  challenges.md    peer-review rounds: question, answer, outcome
-```
-
-The last recorded stage of a completed run is the debrief. It only runs
-after your sign-off: a blocked release has no debrief.
+Every run writes a folder you can open and read: what every step said and
+did (including retries), the important choices with reasons
+(ADR-style), and where team members questioned each other's decisions. The
+last stage of a completed run is the debrief — and it only runs after your
+sign-off: a blocked release has no debrief. What is in the folder, field by
+field, is on
+[the site's pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
 
 ## Connecting real AI (optional)
 
@@ -221,6 +171,17 @@ every stage output is a strict JSON object. The full field list, a worked
 example, the validation rules and the default-settings table are on
 [the site's mission-spec section](https://lembeschwifty.github.io/league-of-robots/#spec).
 
+## Customizing the team
+
+Two optional mission-spec keys shape the team itself (ADR-014). `"roles"`
+adds a specialist or re-prompts a built-in member, e.g.
+`"roles": {"data-scientist": {"prompt": "You profile data and state assumptions."}}`;
+the `owner` role is protected. `"extra_orders"` appends mission-specific
+standing orders on top of the shared base ones, never replacing them.
+Unknown roles fail at validation with a clean error, not mid-run. The full
+rules, a worked example and the safety boundaries are on
+[the site's customizing section](https://lembeschwifty.github.io/league-of-robots/#custom).
+
 ## Gate types
 
 Four types: `always` (informational stages), `require_flag` (e.g.
@@ -244,7 +205,7 @@ the ADR notes behind the shape are on
 The full technical deep dive lives on the GitHub Pages site:
 **<https://lembeschwifty.github.io/league-of-robots/>** — every adapter's
 configuration (all 11 backends, streaming, capability negotiation), the
-portable prompt packs, cost controls, the complete ADR record, all 132
+portable prompt packs, cost controls, the complete ADR record, all 149
 tests per suite, and two complete demo runs you can reproduce offline
 with zero keys: a happy-path build of a small CLI tool, and the same run
 where a quality gate catches a failing test and bounces it back.
@@ -264,12 +225,12 @@ approval.
 
 ## Repository map
 
-- `docs/architecture.md` - component layout and the thirteen ADRs
+- `docs/architecture.md` - component layout and the fourteen ADRs
 - `docs/readme-standard.md` - the README standard every League-built project drafts its README with
 - `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
 - `docs/index.html` - the GitHub Pages deep dive: pipeline, adapters, prompt packs, cost controls, ADRs, tests, and the demo runs
 - `docs/prompts.md` - the portable prompt packs: pack list and per-backend usage
-- `prompts/` - the 18 shipped provider-agnostic role packs (cross-platform Phase 3, ADR-013)
+- `prompts/` - the 20 shipped provider-agnostic role packs (cross-platform Phase 3, ADR-013)
 - `.github/workflows/tests.yml` - CI: the full test suite on every push and pull request (Python 3.11/3.12/3.13)
 - `docs/phases.md` - the League's mission phases, with the phase picture (`docs/phases-diagram.svg`, light and dark variants)
 - `docs/session-log-2026-11-26.md` - the full record of the founding session
@@ -277,9 +238,7 @@ approval.
 
 ---
 
-*Documentation owner: Robot 1-X, League of Robots. Last verified against
-v0.6.0 + Unreleased (132 tests across 10 suites, counted per suite in the
-source; test table, ADR list, default pipeline, cost controls, prompt
-packs, CI and the testing record verified against the source on 2026-11-29;
-lean pass applied the same day, and a detail pass the same day moved the mission-spec, gates, pipeline and exit-code detail to the deep-dive site — facts unchanged, wording and layout only).
+*Documentation owner: Robot 1-X, League of Robots. Facts in this README
+are verified against the source (latest full verification 2026-11-29; the
+detailed record is in the deep-dive site and `docs/testing.md`).
 Feedback: open an issue in this repository.*
