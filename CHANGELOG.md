@@ -33,6 +33,11 @@ Dates are YYYY-MM-DD.
   updated to match.
 
 ### Changed
+- **README highlight reworded (owner request, Nov 29 2026)**: the last
+  "Why use the League of Robots?" bullet (self-verification) now reads as
+  one plain active sentence - a 149-test suite runs in CI on every push
+  and pull request, and that same CI mechanically enforces the standing
+  rules (changelog, de-personalization) - facts unchanged.
 - **Harness standing-order sync + testing record refresh (Nov 29 2026)**:
   `BASE_STANDING_ORDERS` in `league_harness/agents.py` gained the **Task
   completion** order (owner's decision, added to the League skills and packs
