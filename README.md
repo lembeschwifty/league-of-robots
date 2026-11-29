@@ -62,7 +62,7 @@ Node colors, paired with labels: **blue = team work** · **amber = your decision
 blocked**. The diagram is a hand-drawn SVG (`docs/mission-flow.svg`), not Mermaid: full
 screen-reader support (a `<title>` and a long `<desc>` inside the SVG, plus
 the alt text above), computed-contrast colors (every text/fill pair is at
-least 7:1), a white background so it stays readable in dark mode, and the
+least 7:1), a transparent background that follows GitHub light and dark themes, and the
 labels below so no meaning rests on color alone.
 
 **If any check fails, the work goes back to be fixed, not forward to be
@@ -213,93 +213,31 @@ for all 11 is on the [GitHub Pages site](https://lembeschwifty.github.io/league-
 Details for developers, below the plain-language part.
 ## Mission spec format
 
-A mission is a JSON file: `name`, `description`, and the required
-`interfaces` (a list of `ui` and/or `cli`: what this build targets — the
-interface sign-off gate presents it), plus optional `max_iterations`
-(default 3), `adapter` (any of the 11 registered names — see
-[the site](https://lembeschwifty.github.io/league-of-robots/#adapters)), `simulate_failures` (mock adapter testing),
-`profile` (`full`, the default, or `lite`), and either `stages` or a
-`profile` (never both). Omit both to use the default pipeline shown above.
-
-```json
-{
-  "name": "my-mission",
-  "description": "Build the thing.",
-  "interfaces": ["cli"],
-  "max_iterations": 3,
-  "stages": [
-    {"name": "architect", "role": "architect", "task": "Design it."},
-    {"name": "implementer", "role": "implementer", "task": "Build it."},
-    {"name": "test", "role": "tester",
-     "gate": {"type": "require_flag", "flag": "tests_passed", "bounce_to": "implementer"}},
-    {"name": "final-gate", "role": "owner",
-     "gate": {"type": "human", "prompt": "Release the mission deliverables?"}}
-  ]
-}
-```
-
-Mission names are validated (letters, digits, `-`, `_`, `.`; no path
-characters) because the name becomes a directory. Duplicate stage names and
-unknown roles are rejected up front. Adapters return a JSON object with
-`summary`, `verdict`, `passed`, `tests_passed`, `findings`, `decisions`,
-`challenges`, and `artifacts`; decisions are recorded ADR-style, challenges
-as peer-review rounds.
+A mission is a JSON file: `name`, `description`, the required
+`interfaces` (`ui` and/or `cli`), and either a `stages` list or a
+`profile` (never both); omit both for the default pipeline. Names are
+validated up front, duplicate stages and unknown roles are rejected, and
+every stage output is a strict JSON object. The full field list, a worked
+example, the validation rules and the default-settings table are on
+[the site's mission-spec section](https://lembeschwifty.github.io/league-of-robots/#spec).
 
 ## Gate types
 
-| Type | Passes when | Typical use |
-|---|---|---|
-| `always` | unconditionally | informational stages (the debrief) |
-| `require_flag` | a named boolean field is `true` | test stages (`tests_passed`) |
-| `require_verdict` | the output verdict matches (e.g. `GO`) | review, security, QA, UAT |
-| `human` | the owner types APPROVE at the prompt | the final release gate |
-
-A failed gate with a `bounce_to` routes the findings back to that stage as
-feedback, up to `max_iterations`, then blocks. A failed gate without
-`bounce_to` blocks immediately.
-
-**Field-tested lesson:** define what gate flags mean in the stage task text
-(e.g. "set tests_passed=true only when all tests are written AND passing").
-Real models read flags literally; ambiguous definitions cause legitimate
-blocks.
+Four types: `always` (informational stages), `require_flag` (e.g.
+`tests_passed`), `require_verdict` (e.g. `GO`), and `human` (your
+typed `APPROVE`). A failed gate bounces findings back to the right stage
+up to `max_iterations`, then blocks; a failed gate with no bounce target
+blocks immediately. The full table, and the field-tested lesson on gate-flag
+wording, are on
+[the site's gates section](https://lembeschwifty.github.io/league-of-robots/#gates).
 
 ## Default pipeline (what runs when you omit `stages`)
 
-| # | Stage | Role | Gate | Bounces to |
-|---|---|---|---|---|
-| 1 | architect | architect | none | - |
-| 2 | interface-signoff | owner | `human` (your typed `APPROVE`) | - |
-| 3 | prototype | implementer | none | - |
-| 4 | prototype-review | owner | `human` (your typed `APPROVE`) | - |
-| 5 | implementer | implementer | `always` | - |
-| 6 | test | tester | `require_flag` (`tests_passed`) | implementer |
-| 7 | review | reviewer | `require_verdict` (`GO`) | implementer |
-| 8 | security | security | `require_verdict` (`GO`) | implementer |
-| 9 | qa | qa | `require_verdict` (`GO`) | architect |
-| 10 | uat | uat (Fry) | `require_verdict` (`GO`) | implementer |
-| 11 | release-prep | devops | none | - |
-| 12 | final-gate | owner | `human` (your typed `APPROVE`) | - |
-| 13 | debrief | supervisor (Bender) | `always` (informational) | - |
-
-Stages 7 and 8 share `parallel_group: "audit"` and run **concurrently**
-(ADR-011): one round trip instead of two. Stages 2-4 are the prototype-first
-gates (ADR-009): before any build code is generated, you sign off on the
-declared target interfaces (`interfaces`) and review a prototype; rejected
-sign-offs block the run, and `--resume` replays from there. The debrief runs
-only after the human gate passes and can never block the mission (ADR-007).
-
-Default settings when the mission spec does not say otherwise:
-
-| Setting | Default | Notes |
-|---|---|---|
-| `max_iterations` | 3 | retry budget per stage before the mission blocks |
-| `adapter` | `mock` | offline, deterministic; or any live backend: `mistral`, `anthropic`, `google`, `ollama`, `openai-compat`, `openclaw`, `qwen`, `deepseek`, `glm`, `kimi` (see [Adapters](#adapters)) |
-| `profile` | `full` | `lite` for small missions (10 stages) |
-| `context_budget` | 4000 chars | context given to a stage: recent output verbatim, older stages as summaries |
-| stage `model` / mission `model` | none | per-stage model tiering, passed to any live adapter's port |
-| `MISTRAL_MODEL` | `mistral-large-latest` | fallback when no model is set |
-| API pacing | 1 request / second minimum | 429/5xx and socket timeouts retried with backoff |
-
+Thirteen stages, architect through debrief, with your typed sign-off at the
+interface, prototype and final gates; review and security run concurrently as
+one audit round. The stage-by-stage table (roles, gates, bounce targets) and
+the ADR notes behind the shape are on
+[the site's pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
 
 ## Going deeper
 
@@ -313,11 +251,10 @@ where a quality gate catches a failing test and bounces it back.
 
 ## Exit codes
 
-| Code | Meaning |
-|---|---|
-| 0 | mission complete (every gate passed, including your sign-off, and the debrief was recorded) |
-| 1 | mission blocked: a gate failed without a bounce target, `max_iterations` was exceeded, or sign-off was not given |
-| 2 | invalid mission spec: the mission file failed validation (bad gates, duplicate stages, unknown roles, missing `interfaces`); the CLI prints a clean error instead of a traceback |
+`0` mission complete, `1` mission blocked (a gate failed, the retry
+budget ran out, or sign-off was not given), `2` invalid mission spec. The
+full table is on
+[the site's exit-codes section](https://lembeschwifty.github.io/league-of-robots/#exits).
 
 ## Safety rules
 
@@ -344,5 +281,5 @@ approval.
 v0.6.0 + Unreleased (130 tests across 10 suites, counted per suite in the
 source; test table, ADR list, default pipeline, cost controls, prompt
 packs, CI and the testing record verified against the source on 2026-11-29;
-lean pass applied the same day — facts unchanged, wording and layout only).
+lean pass applied the same day, and a detail pass the same day moved the mission-spec, gates, pipeline and exit-code detail to the deep-dive site — facts unchanged, wording and layout only).
 Feedback: open an issue in this repository.*

@@ -45,6 +45,7 @@
   <p class="muted">The deep dive for the <a href="https://github.com/lembeschwifty/league-of-robots">league-of-robots</a> agent harness: every stage, gate and adapter, and two complete demo runs you can reproduce on your own machine with zero keys.</p>
   <nav>
     <a href="#walkthrough">Walk the flow</a>
+    <a href="#spec">Mission spec</a>
     <a href="#pipeline">The pipeline</a>
     <a href="#demo">Demo run</a>
     <a href="#demo-failure">Demo: a gate catches a bug</a>
@@ -162,6 +163,34 @@
 })();
 </script>
 
+<h2 id="spec">Mission spec format</h2>
+<p>A mission is a JSON file: <code>name</code>, <code>description</code>, and the required <code>interfaces</code> (a list of <code>ui</code> and/or <code>cli</code>: what this build targets — the interface sign-off gate presents it), plus optional <code>max_iterations</code> (default 3), <code>adapter</code> (any of the 11 registered names — see <a href="#adapters">adapters</a>), <code>simulate_failures</code> (mock adapter testing), <code>profile</code> (<code>full</code>, the default, or <code>lite</code>), and either <code>stages</code> or a <code>profile</code> (never both). Omit both to use the default pipeline below.</p>
+<pre><code>{
+  "name": "my-mission",
+  "description": "Build the thing.",
+  "interfaces": ["cli"],
+  "max_iterations": 3,
+  "stages": [
+    {"name": "architect", "role": "architect", "task": "Design it."},
+    {"name": "implementer", "role": "implementer", "task": "Build it."},
+    {"name": "test", "role": "tester",
+     "gate": {"type": "require_flag", "flag": "tests_passed", "bounce_to": "implementer"}},
+    {"name": "final-gate", "role": "owner",
+     "gate": {"type": "human", "prompt": "Release the mission deliverables?"}}
+  ]
+}</code></pre>
+<p>Mission names are validated (letters, digits, <code>-</code>, <code>_</code>, <code>.</code>; no path characters) because the name becomes a directory. Duplicate stage names and unknown roles are rejected up front. Adapters return a strict JSON object per stage (<code>summary</code>, <code>verdict</code>, <code>passed</code>, <code>tests_passed</code>, <code>findings</code>, <code>decisions</code>, <code>challenges</code>, <code>artifacts</code>); decisions are recorded ADR-style, challenges as peer-review rounds.</p>
+<h3>Default settings when the mission spec does not say otherwise</h3>
+<table>
+<tr><th>Setting</th><th>Default</th><th>Notes</th></tr>
+<tr><td><code>max_iterations</code></td><td>3</td><td>retry budget per stage before the mission blocks</td></tr>
+<tr><td><code>adapter</code></td><td><code>mock</code></td><td>offline, deterministic; or any live backend (see <a href="#adapters">adapters</a>)</td></tr>
+<tr><td><code>profile</code></td><td><code>full</code></td><td><code>lite</code> for small missions (10 stages)</td></tr>
+<tr><td><code>context_budget</code></td><td>4000 chars</td><td>context given to a stage: recent output verbatim, older stages as summaries</td></tr>
+<tr><td>stage <code>model</code> / mission <code>model</code></td><td>none</td><td>per-stage model tiering, passed to any live adapter's port</td></tr>
+<tr><td><code>MISTRAL_MODEL</code></td><td><code>mistral-large-latest</code></td><td>fallback when no model is set</td></tr>
+<tr><td>API pacing</td><td>1 request / second minimum</td><td>429/5xx and socket timeouts retried with backoff</td></tr>
+</table>
 <h2 id="pipeline">The default pipeline, stage by stage</h2>
 <p>A mission is a small JSON file: a <code>name</code>, a plain-language <code>description</code>, the target <code>interfaces</code> (<code>ui</code> and/or <code>cli</code>), and optionally a retry budget (<code>max_iterations</code>, default 3), an <code>adapter</code>, a <code>profile</code> (or a custom <code>stages</code> list — never both). Omit <code>stages</code> and <code>profile</code> and this 13-stage pipeline runs:</p>
 

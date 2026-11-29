@@ -87,6 +87,16 @@ Dates are YYYY-MM-DD.
   per-backend usage) and a README section.
 
 ### Changed
+- **README detail pass (owner request, Nov 29 2026)**: the README's heavy
+  technical sections moved to the GitHub Pages deep dive, keeping short
+  summaries with links instead: the mission-spec format (full field list,
+  worked JSON example, validation rules and the default-settings table — the
+  site gains a "Mission spec format" section, `#spec`, carrying them), the
+  gate-types table (already verbatim on the site's gates section), the
+  13-stage default-pipeline table with its ADR notes (already on the site's
+  pipeline section) and the exit-codes table (already on the site's exits
+  section). Facts unchanged; the README also fixed a stale line that still
+  described the flowchart's removed white background.
 - **Flowchart transparent background + new blue/green/red palette
   (owner requests, Nov 29 2026)**: `docs/mission-flow.svg` dropped its
   full-canvas white rectangle (the chart now renders on GitHub's light and
