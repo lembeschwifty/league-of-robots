@@ -34,9 +34,9 @@ The highlights, from using it on real missions:
 7. **Costs stay visible and bounded.** Metered tokens per stage, a lite
    profile for small jobs, per-stage model tiering, context trimming,
    and `--resume` to continue a blocked run without paying twice.
-8. **It verifies itself.** 149 tests plus CI on every push and PR, and
-   standing rules (changelog, de-personalization) enforced mechanically
-   by that same CI.
+8. **It verifies itself.** A 149-test suite runs in CI on every push
+   and pull request, and that same CI mechanically enforces the project's
+   standing rules, such as the changelog and de-personalization checks.
 
 ---
 
