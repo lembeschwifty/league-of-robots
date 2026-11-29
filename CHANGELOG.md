@@ -16,6 +16,17 @@ Dates are YYYY-MM-DD.
      ships, and summarize them in docs/architecture.md if they are a
      significant design decision (new ADR). -->
 
+### Added
+- **Prompt packs (cross-platform Phase 3, ADR-013)**: `export-prompts` CLI
+  subcommand backed by `league_harness/prompt_export.py` — a diff-gated
+  export of the League role skills to provider-agnostic `prompts/<role>.md`
+  packs. Check-only by default (exit 1 on drift, CI-friendly); `--write`
+  touches only changed packs and removes stale ones. De-personalization is
+  runtime configuration only (`OWNER_NAME` env var or `--pattern`), never
+  embedded in the repo; unconfigured prints a visible SKIP. Ships with the
+  first export snapshot of all 17 packs plus `docs/prompts.md` (pack list,
+  per-backend usage) and a README section.
+
 ### Fixed
 - `tests/test_check_shipping_rules.py`: `SCRIPT` was resolved relative to the
   test-runner's cwd, so the subprocess could not find

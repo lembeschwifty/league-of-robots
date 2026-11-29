@@ -3,6 +3,7 @@
 Usage:
     python -m league_harness.cli run mission.json [--adapter <name>] [--auto-approve] [--resume] [--out runs/]
     python -m league_harness.cli validate mission.json
+    python -m league_harness.cli export-prompts --skills-dir ../skills --out prompts [--write]
 """
 
 import argparse
@@ -14,6 +15,7 @@ from pathlib import Path
 from .adapters import AdapterError
 from .model_ports import ADAPTER_REGISTRY
 from .pipeline import Pipeline, load_mission
+from . import prompt_export
 
 
 def _prompt_sign_off() -> str:
@@ -76,6 +78,33 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export_prompts(args: argparse.Namespace) -> int:
+    try:
+        report = prompt_export.export(
+            args.skills_dir, args.out,
+            write=args.write, pattern=args.pattern or prompt_export.default_pattern(),
+        )
+    except ValueError as e:
+        # Bad input is an expected user error, not a crash (CLI convention).
+        print(f"export-prompts: {e}", file=sys.stderr)
+        return 2
+    drift = prompt_export.has_drift(report)
+    if not report["de_personalized"]:
+        print("de-personalization: SKIPPED (no pattern configured; "
+              "set the OWNER_NAME env var or pass --pattern)")
+    print(f"prompts: {len(report['added'])} added, {len(report['changed'])} changed, "
+          f"{len(report['unchanged'])} unchanged, {len(report['removed'])} removed "
+          f"(in {args.out}; {'written' if args.write else 'check-only'})")
+    for kind in ("added", "changed", "removed"):
+        for name in report[kind]:
+            print(f"  {kind}: {name}")
+    if drift and not args.write:
+        print("drift detected: re-run with --write to refresh the packs",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="league-harness",
                                      description="Orchestrated League of Robots workflows with quality gates")
@@ -96,6 +125,21 @@ def main(argv: list[str] | None = None) -> int:
     p_val = sub.add_parser("validate", help="validate a mission spec")
     p_val.add_argument("mission")
     p_val.set_defaults(func=cmd_validate)
+
+    p_exp = sub.add_parser(
+        "export-prompts",
+        help="export League role skills as portable prompts/<role>.md packs "
+             "(diff-gated; the Vibe skills stay canonical)")
+    p_exp.add_argument("--skills-dir", required=True,
+                       help="directory containing league-*/SKILL.md skills")
+    p_exp.add_argument("--out", default="prompts",
+                       help="pack output directory (default: prompts)")
+    p_exp.add_argument("--write", action="store_true",
+                       help="write packs; default is check-only (exit 1 on drift)")
+    p_exp.add_argument("--pattern",
+                       help="de-personalization pattern (regex); "
+                            "defaults to the OWNER_NAME env var")
+    p_exp.set_defaults(func=cmd_export_prompts)
 
     args = parser.parse_args(argv)
     if getattr(args, "adapter", None):

@@ -347,6 +347,26 @@ The role is immediately usable as any stage's `"role"` in a mission spec;
 unknown roles are rejected up front by mission validation, so a typo fails
 fast instead of silently doing nothing.
 
+## Prompt packs (portable role prompts)
+
+The role prompts also export as provider-agnostic packs under `prompts/`,
+usable as system prompts on any backend (frontier APIs, local models via
+Ollama/llama.cpp/vLLM, or aggregators):
+
+```bash
+# check for drift between skills and packs (default; exit 1 on drift)
+python -m league_harness.cli export-prompts --skills-dir <skills> --out prompts
+
+# refresh the packs (writes only changed packs, removes stale ones)
+python -m league_harness.cli export-prompts --skills-dir <skills> --out prompts --write
+```
+
+The export strips the Vibe-runtime wrapper, normalizes the frontmatter, and
+de-personalizes every pack (pattern supplied at runtime via `OWNER_NAME` or
+`--pattern`; unconfigured prints a visible SKIP). The committed `prompts/`
+directory is an export snapshot; see [docs/prompts.md](docs/prompts.md) for
+the pack list and per-backend usage.
+
 ## Default pipeline (what runs when you omit `stages`)
 
 | # | Stage | Role | Gate | Bounces to |
