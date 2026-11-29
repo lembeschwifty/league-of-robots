@@ -16,6 +16,17 @@ Dates are YYYY-MM-DD.
      ships, and summarize them in docs/architecture.md if they are a
      significant design decision (new ADR). -->
 
+### Added
+- **iZac, the Orchestrator, joins the League (19th member)**: canonical
+  role skill `league-orchestrator-izac` — synchronization and orchestration
+  of all members on multi-member efforts: one shared picture, sequenced
+  and paced handoffs, no dropped or duplicated work, sync rounds during
+  parallel work. Sits alongside the supervisor (owner decision): Bender
+  decides, iZac orchestrates; no task assignment, gate ownership or
+  verdict authority. Exported as the 19th prompt pack
+  `prompts/league-orchestrator-izac.md`; pack list in `docs/prompts.md`
+  updated to match.
+
 ### Changed
 - **Prompt packs resynced to the canonical skills**: every League role
   skill gained the "Peer calling" standing order (owner decision, Nov 29
