@@ -2,9 +2,12 @@
 
 <p align="center"><img src="docs/IMG_9736.webp" alt="League of Robots logo" width="320"></p>
 
-**In one sentence:** this program organizes a team of AI assistants (each with a
-specific job) to complete a task for you, checks their work at every step, and
-never finishes anything without asking you for a final OK.
+This program organizes a team of AI assistants — each with a specific job —
+to complete a task for you on any of 11 model backends (including free local
+models), checks their work at quality gates on every step, records every
+decision, challenge and measured cost in an on-disk paper trail, and exports
+its 18 roles as portable prompt packs — and it never finishes anything
+without asking you for a final OK.
 
 It was built for people who want AI to do more of the work, but want quality
 checks and a human decision at the end, not just a one-shot answer.

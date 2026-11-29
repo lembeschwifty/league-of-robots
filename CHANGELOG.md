@@ -58,6 +58,9 @@ Dates are YYYY-MM-DD.
   per-backend usage) and a README section.
 
 ### Changed
+- README pitch line rewritten to reflect the current repo (11 backends,
+  paper trail with measured cost, portable prompt packs) and the
+  "In one sentence" label removed (owner request, Nov 29 2026).
 - **README refresh (Robot 1-X)**: the README now covers cross-platform
   Phases 2 and 3 — the stale mission-spec adapter note points at the full
   11-adapter registry; ADR-012 and ADR-013 added to the ADR table; the test
