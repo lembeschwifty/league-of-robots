@@ -23,8 +23,6 @@
     .t-bad{fill:#7f1d1d}
   </style>
 
-  <rect x="0" y="0" width="680" height="880" fill="#ffffff"/>
-
   <rect class="work" x="170" y="16" width="340" height="48" rx="10"/>
   <text class="n t-work" x="340" y="45">You write what you want done</text>
 
