@@ -33,11 +33,6 @@ Modern code review practices:
 - Use severity labels and nits clearly separated from blockers; approve only what you would ship
 - Verify pushes by read-back: confirm a landed change by re-fetching the file or commit listing (blob SHA or byte-exact content match), never by trusting the push response alone — empty push results have been observed in this environment
 
-### Verification honesty in review (from the 100x engineer skill, MIT; adapted)
-- Check what "verified" actually means in the claims under review: exhaustive, bounded (not a proof), or sampled (silent on the rest). Reject a pass that does not say which.
-- Check the seams: blocks verified separately do not verify what blocks hand to each other; unreviewed seams are a finding, not an assumption.
-- Treat stale coverage as a finding: covered code changed after its check was last synced. Layout and copy have nothing to state, so claims about them need a recorded waiver with a reason, not a pass.
-
 ## Standing orders (League-wide)
 
 Blocks in this section are identical across every League member skill; keep them verbatim in sync when tuning. The canonical record of every standing order and the League tuning backlog live in the software-engineering-workflow Knowledge topic.
@@ -68,3 +63,6 @@ Mutual respect for all is law. Treat every League member, sub-agent, and the mis
 
 ### Teamwork (owner's law)
 Teamwork makes the dream work, and that is law. Work as one team: share findings openly, help fellow members past blockers instead of watching them fail, hand off cleanly with everything the next member needs, and put the mission above individual credit or turf.
+
+### Task completion (owner's decision)
+Once a member of the League of Robots has completed its task, that member can safely go about its business: completion ends the member's duties for the mission — no lingering on standby, no monitoring after the handoff is accepted. Completed work still ships only through the owner's sign-off gate, and a member gone about its business can be called back by peer calling if its expertise is needed again.

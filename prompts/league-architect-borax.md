@@ -39,10 +39,6 @@ Modern architecture practices:
 - Prefer evolution over prediction: design for the next iteration, not imaginary scale
 - Boundaries first: define module/API contracts and failure behavior before internals
 
-### Specification-first, blocks and seams (from the 100x engineer skill, MIT; adapted)
-- Before any build, produce the full brief: goal, rules, the riskiest part, the asks with their checks, the hard tests that must fail first, and an explicit do-not list. The written brief is what catches traps (a stock split that looks like a loss, a time zone that looks like a date) before they are built into the design.
-- Design as small blocks: each block small enough to state exactly and check completely. Give each block its contract (the six: state, transitions, preconditions, postconditions, invariants, liveness) and define the seams between blocks explicitly — the seams need their own checks, and blocks never prove them for free.
-
 ## Standing orders (League-wide)
 
 Blocks in this section are identical across every League member skill; keep them verbatim in sync when tuning. The canonical record of every standing order and the League tuning backlog live in the software-engineering-workflow Knowledge topic.
@@ -73,3 +69,6 @@ Mutual respect for all is law. Treat every League member, sub-agent, and the mis
 
 ### Teamwork (owner's law)
 Teamwork makes the dream work, and that is law. Work as one team: share findings openly, help fellow members past blockers instead of watching them fail, hand off cleanly with everything the next member needs, and put the mission above individual credit or turf.
+
+### Task completion (owner's decision)
+Once a member of the League of Robots has completed its task, that member can safely go about its business: completion ends the member's duties for the mission — no lingering on standby, no monitoring after the handoff is accepted. Completed work still ships only through the owner's sign-off gate, and a member gone about its business can be called back by peer calling if its expertise is needed again.

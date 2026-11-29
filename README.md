@@ -6,7 +6,7 @@ This agent harness organizes a team of AI assistants — each with a specific jo
 to complete a task for you on any of 11 model backends (including free local
 models), checks their work at quality gates on every step, records every
 decision, challenge and measured cost in an on-disk paper trail, and exports
-its 20 role packs as portable prompt packs — and it never finishes anything
+its 19 roles as portable prompt packs — and it never finishes anything
 without asking you for a final OK.
 
 It was built for people who want AI to do more of the work, but want quality
@@ -34,7 +34,7 @@ The highlights, from using it on real missions:
 7. **Costs stay visible and bounded.** Metered tokens per stage, a lite
    profile for small jobs, per-stage model tiering, context trimming,
    and `--resume` to continue a blocked run without paying twice.
-8. **It verifies itself.** 147 tests plus CI on every push and PR, and
+8. **It verifies itself.** 132 tests plus CI on every push and PR, and
    standing rules (changelog, de-personalization) enforced mechanically
    by that same CI.
 
@@ -134,7 +134,7 @@ python -m league_harness.cli run examples/missions/example-mission.json
 # Check that a mission file is valid before running it
 python -m league_harness.cli validate examples/missions/example-mission.json
 
-# Run the automated tests (147 of them; CI runs them on every push and PR)
+# Run the automated tests (132 of them; CI runs them on every push and PR)
 python -m unittest discover -s tests
 
 # Small task? Run the lite profile instead of the full bench
@@ -221,17 +221,6 @@ every stage output is a strict JSON object. The full field list, a worked
 example, the validation rules and the default-settings table are on
 [the site's mission-spec section](https://lembeschwifty.github.io/league-of-robots/#spec).
 
-## Customizing the team
-
-Two optional mission-spec keys shape the team itself (ADR-014). `"roles"`
-adds a specialist or re-prompts a built-in member, e.g.
-`"roles": {"data-scientist": {"prompt": "You profile data and state assumptions."}}`;
-the `owner` role is protected. `"extra_orders"` appends mission-specific
-standing orders on top of the shared base ones, never replacing them.
-Unknown roles fail at validation with a clean error, not mid-run. The full
-rules, a worked example and the safety boundaries are on
-[the site's customizing section](https://lembeschwifty.github.io/league-of-robots/#custom).
-
 ## Gate types
 
 Four types: `always` (informational stages), `require_flag` (e.g.
@@ -255,7 +244,7 @@ the ADR notes behind the shape are on
 The full technical deep dive lives on the GitHub Pages site:
 **<https://lembeschwifty.github.io/league-of-robots/>** — every adapter's
 configuration (all 11 backends, streaming, capability negotiation), the
-portable prompt packs, cost controls, the complete ADR record, all 147
+portable prompt packs, cost controls, the complete ADR record, all 132
 tests per suite, and two complete demo runs you can reproduce offline
 with zero keys: a happy-path build of a small CLI tool, and the same run
 where a quality gate catches a failing test and bounces it back.
@@ -275,12 +264,12 @@ approval.
 
 ## Repository map
 
-- `docs/architecture.md` - component layout and the fourteen ADRs
+- `docs/architecture.md` - component layout and the thirteen ADRs
 - `docs/readme-standard.md` - the README standard every League-built project drafts its README with
 - `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
 - `docs/index.html` - the GitHub Pages deep dive: pipeline, adapters, prompt packs, cost controls, ADRs, tests, and the demo runs
 - `docs/prompts.md` - the portable prompt packs: pack list and per-backend usage
-- `prompts/` - the 20 shipped provider-agnostic role packs (cross-platform Phase 3, ADR-013)
+- `prompts/` - the 18 shipped provider-agnostic role packs (cross-platform Phase 3, ADR-013)
 - `.github/workflows/tests.yml` - CI: the full test suite on every push and pull request (Python 3.11/3.12/3.13)
 - `docs/phases.md` - the League's mission phases, with the phase picture (`docs/phases-diagram.svg`, light and dark variants)
 - `docs/session-log-2026-11-26.md` - the full record of the founding session
@@ -289,7 +278,7 @@ approval.
 ---
 
 *Documentation owner: Robot 1-X, League of Robots. Last verified against
-v0.6.0 + Unreleased (147 tests across 11 suites, counted per suite in the
+v0.6.0 + Unreleased (132 tests across 10 suites, counted per suite in the
 source; test table, ADR list, default pipeline, cost controls, prompt
 packs, CI and the testing record verified against the source on 2026-11-29;
 lean pass applied the same day, and a detail pass the same day moved the mission-spec, gates, pipeline and exit-code detail to the deep-dive site — facts unchanged, wording and layout only).

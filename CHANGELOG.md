@@ -17,41 +17,6 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
-- **Hedonismbot, the League's janitor, joins (owner request, Nov 29 2026)**:
-  canonical role skill `league-janitor-hedonismbot`, run only when garbage
-  exists: leftover artifacts from demo runs, scratch and temp files, stale
-  working copies, caches and other disposable output that is no longer
-  needed. His contract is built on current cleanup practice: inventory
-  manifest before any deletion; a four-part decision matrix (generated +
-  reproducible + unread + unrequired) before anything is marked garbage;
-  durable things (source, config, docs, knowledge, user-authored files,
-  paper-trail records) never touched; soft delete preferred over hard
-  delete; retention before destruction; freed space measured and reported;
-  and a documented boundary with Scruffy, who stays the janitor of broken
-  things (regression testing) while Hedonismbot is the janitor of leftover
-  things. Exported as the 20th prompt pack
-  `prompts/league-janitor-hedonismbot.md`; the pack list in
-  `docs/prompts.md` is updated to match. The same export refreshed 6 packs
-  that had drifted behind their canonical skills since their last export:
-  Borax, Clamps, Tinny Tim and Robot Santa (the 100x-engineer-skill
-  incorporations), Robot 1-X (the accessibility order) and Preacherbot (the
-  peer-calling block, closing his pre-restructure snapshot gap); iZac's
-  pack is untouched and stays in the repo (his canonical skill lives
-  outside the sandbox that ran this export).
-- **Mission-level team customization (owner request, Nov 29 2026)**: two
-  optional mission-spec keys make the team itself customizable (ADR-014).
-  `roles` adds custom members or re-prompts built-in ones
-  (`{"prompt": required, "name": optional}`; keys 1-32 chars of lowercase
-  letters/digits/`-`) — except `owner`, which is protected as the final gate.
-  `extra_orders` appends mission-specific standing orders verbatim after the
-  shared base ones, which are immutable, so the sign-off safety order reaches
-  every custom member. Merging is strictly additive and mission-scoped;
-  unknown stage roles now fail fast at `validate` (exit 2, clean error)
-  instead of a mid-run KeyError. Shipped with
-  `examples/missions/custom-role-mission.json` (runnable offline), 17 new
-  tests in `tests/test_customization.py` (147 across 11 suites), a README
-  "Customizing the team" section, a "Customizing" section on the Pages site
-  and ADR-014 in `docs/architecture.md`.
 - **iZac, the Orchestrator, joins the League (19th member)**: canonical
   role skill `league-orchestrator-izac` — synchronization and orchestration
   of all members on multi-member efforts: one shared picture, sequenced
@@ -63,6 +28,18 @@ Dates are YYYY-MM-DD.
   updated to match.
 
 ### Changed
+- **Standing order: Task completion (owner's decision)**: once a member
+  completes its task, it can safely go about its business — completion
+  ends its duties for the mission (no lingering on standby, no monitoring
+  after the handoff is accepted); completed work still ships only through
+  the owner's sign-off gate, and a gone-about-its-business member can be
+  called back by peer calling. Block added verbatim to all 19 member
+  skills; standing-orders sections re-verified hash-identical. All 19
+  prompt packs regenerated to match. Two latent sync gaps found and fixed
+  in the same pass: `league-preacherbot` was missing the Peer calling
+  block, and `league-devil-robot-devil` predated the four-layer structure
+  and carried no verbatim standing-orders section (full canonical section
+  added; its role-specific Operating rules remain above it).
 - **Prompt packs resynced to the canonical skills**: every League role
   skill gained the "Peer calling" standing order (owner decision, Nov 29
   2026), so all 18 packs under `prompts/` are regenerated to match;
@@ -205,15 +182,6 @@ Dates are YYYY-MM-DD.
   quick start, honest limitations) kept intact; pack count updated to 18
   after Preacherbot's export.
 ### Fixed
-- **Interactive walkthrough stuck after the first step (Nov 29 2026, fixed
-  same day)**: the click-through mission-flow demo rendered the intro step
-  and then offered nothing to click — non-decision steps (task, plan,
-  build) carried a next pointer the script never followed, and no Continue
-  button existed. Reproduced headlessly against the deployed HTML (zero
-  buttons after step one), fixed by giving every non-decision step a
-  Continue button, then verified headlessly: the happy path reaches the
-  done step, a rejected prototype loops back to the plan, a failed check
-  bounces to the build, and a non-APPROVE answer ends blocked.
 - `tests/test_check_shipping_rules.py`: `SCRIPT` was resolved relative to the
   test-runner's cwd, so the subprocess could not find
   `tools/check_shipping_rules.py` when the sandbox changed directory — the

@@ -42,12 +42,6 @@ Modern testing practices:
 - Self-consistent assertions: assertions check concrete values (exit codes, output substrings, state changes), never "it didn't crash" or conditions that are true by construction. Every test must be able to fail.
 - CI runs tests on every change; failures block, they never get skipped
 
-### Block verification (from the 100x engineer skill, MIT; adapted)
-- For each logic block, write down the six: what state can exist, how it can change (transitions), when a step is allowed (preconditions), what is true after a step (postconditions), what always holds (invariants), and what must eventually happen (liveness, with its assumptions).
-- A property counts only after it has failed once on a planted bug; a test that cannot fail proves nothing (extends the self-consistent assertions rule).
-- Label every verification honestly: exhaustive (every reachable model state visited), bounded (the search hit a limit; not a proof), or sampled (finds bugs, silent on the rest) — and say which one a pass was.
-- A proof goes stale when the code under it changes: re-check and re-sync the covering test when covered code moves, and flag unsynced coverage explicitly.
-
 ## Standing orders (League-wide)
 
 Blocks in this section are identical across every League member skill; keep them verbatim in sync when tuning. The canonical record of every standing order and the League tuning backlog live in the software-engineering-workflow Knowledge topic.
@@ -78,3 +72,6 @@ Mutual respect for all is law. Treat every League member, sub-agent, and the mis
 
 ### Teamwork (owner's law)
 Teamwork makes the dream work, and that is law. Work as one team: share findings openly, help fellow members past blockers instead of watching them fail, hand off cleanly with everything the next member needs, and put the mission above individual credit or turf.
+
+### Task completion (owner's decision)
+Once a member of the League of Robots has completed its task, that member can safely go about its business: completion ends the member's duties for the mission — no lingering on standby, no monitoring after the handoff is accepted. Completed work still ships only through the owner's sign-off gate, and a member gone about its business can be called back by peer calling if its expertise is needed again.
