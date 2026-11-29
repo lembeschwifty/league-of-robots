@@ -49,23 +49,23 @@ pass the work along or send it back to be fixed.
 
 ```mermaid
 flowchart TD
-    A["Your mission<br/>(a small text file)"] --> B["1. Architect<br/>plans the work"]
-    B --> C["2. Implementer<br/>builds it"]
-    C --> D{"3. Tests<br/>pass?"}
-    D -- "no" --> C
-    D -- "yes" --> E{"4. Code review<br/>approves?"}
-    E -- "no" --> C
-    E -- "yes" --> F{"5. Security check<br/>clean?"}
-    F -- "no" --> C
-    F -- "yes" --> G{"6. Final quality<br/>check OK?"}
-    G -- "no" --> B
-    G -- "yes" --> GA{"7. User acceptance<br/>testing passes?"}
-    GA -- "no" --> C
-    GA -- "yes" --> H["8. Release prep<br/>(nothing is deployed)"]
-    H --> I{{"9. YOUR APPROVAL<br/>required, typed by you"}}
-    I -- "you type APPROVE" --> J["Done"]
-    I -- "anything else" --> K["Blocked<br/>(nothing ships)"]
-    J --> L["10. Post-deployment<br/>debrief (recorded)"]
+    A["You write what you want done"] --> B["The team plans it and builds a
+small prototype first"]
+    B --> C{"Happy with the plan
+and the prototype?"}
+    C -- "Not yet" --> B
+    C -- "Yes, approved" --> D["The team builds
+the full thing"]
+    D --> E{"All checks pass? (tests,
+code review, security, quality,
+real-user testing)"}
+    E -- "A problem is found" --> D
+    E -- "Yes" --> F{"Your final sign-off?
+(type APPROVE)"}
+    F -- "Anything else" --> G["Blocked:
+nothing ships"]
+    F -- "APPROVE" --> H["Done! A full mission report
+is written for you"]
 ```
 
 **If any check fails, the work goes back to be fixed, not forward to be

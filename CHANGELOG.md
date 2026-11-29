@@ -58,6 +58,13 @@ Dates are YYYY-MM-DD.
   per-backend usage) and a README section.
 
 ### Changed
+- README flowchart redesigned for comprehension (owner request, Nov 29
+  2026): nine plain-language nodes instead of ten numbered stage boxes -
+  describe the task, plan + prototype with your approval, build, the
+  five quality checks as one "All checks pass?" decision (failures loop
+  back to the build), your final APPROVE gate, done-with-report or
+  blocked - so the two ideas that matter (work goes back, not forward;
+  nothing ships without your OK) read at a glance.
 - Technical reference reorganized by task (mission spec → gates → default
   pipeline → exit codes → backends → prompt packs → cost → extending →
   guarantees → verification → repository map); "Architecture and history"
