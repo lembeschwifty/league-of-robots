@@ -435,9 +435,12 @@ inherits them: quality over speed; no cutting corners (any workaround is
 explicit and owner-approved, never hidden); "fast but worse" needs the
 mission owner's explicit approval; significant decisions state rationale and
 withstand peer challenge; nothing is published, deployed or released without
-the owner's explicit final sign-off; and prototype-first with interface
+the owner's explicit final sign-off; prototype-first with interface
 sign-off (no interface sign-off, no code; no prototype review, no full
-build — see ADR-009).
+build — see ADR-009); and peer calling: members may call on each other
+directly for help with the current mission without waiting for the
+owner's input — the caller stays accountable for the outcome, and the
+final gate is untouched.
 
 ## Decision record (ADRs)
 

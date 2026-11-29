@@ -17,6 +17,13 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **Peer calling standing order**: any member may call on fellow members
+  directly for help with the current mission, without waiting for the
+  mission owner's input — the calling member stays accountable for the
+  outcome, the call inherits all standing orders, and nothing ships
+  without the owner's final sign-off. Embedded in `BASE_STANDING_ORDERS`
+  so every role inherits it on every backend (owner directive, Nov 29
+  2026; also synchronized into all 16 League member skills).
 - **Preacherbot, the document nagger, joins the League**: canonical role
   skill `league-preacherbot` — spelling and comprehension review of
   READMEs and docs (invocation: "Review the good books"), a

@@ -12,6 +12,7 @@ League of Robots standing orders (non-negotiable):
 - Decision scrutiny: state rationale for significant decisions; expect peer challenge; answer with reasoning, not authority.
 - Nothing is published, deployed, or released without the mission owner's explicit final sign-off.
 - Prototype-first with interface sign-off: before any production code is generated, the mission owner signs off on the target interfaces (UI / CLI / both), and a prototype is delivered for the owner's initial review before the full build. No interface sign-off, no code; no prototype review, no full build.
+- Peer calling: any member may call on fellow members directly for help with the current mission, without waiting for the mission owner's input; the calling member stays accountable for the outcome, the call inherits all standing orders, and nothing ships without the owner's final sign-off.
 """
 
 ROLES = {
