@@ -58,6 +58,11 @@ Dates are YYYY-MM-DD.
   per-backend usage) and a README section.
 
 ### Changed
+- Technical reference reorganized by task (mission spec → gates → default
+  pipeline → exit codes → backends → prompt packs → cost → extending →
+  guarantees → verification → repository map); "Architecture and history"
+  renamed to "Repository map"; the pitch line now says "this agent harness"
+  and the section intro states the ordering (owner request, Nov 29 2026).
 - README pitch line rewritten to reflect the current repo (11 backends,
   paper trail with measured cost, portable prompt packs) and the
   "In one sentence" label removed (owner request, Nov 29 2026).

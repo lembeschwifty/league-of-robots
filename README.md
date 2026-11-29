@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/IMG_9736.webp" alt="League of Robots logo" width="320"></p>
 
-This program organizes a team of AI assistants — each with a specific job —
+This agent harness organizes a team of AI assistants — each with a specific job —
 to complete a task for you on any of 11 model backends (including free local
 models), checks their work at quality gates on every step, records every
 decision, challenge and measured cost in an on-disk paper trail, and exports
@@ -205,8 +205,11 @@ service asks it to slow down. Optional settings: `MISTRAL_MODEL` and
 
 # Technical reference
 
-Details for developers, below the plain-language part.
-
+Details for developers, below the plain-language part — ordered by task:
+define a mission, understand the pipeline and its exits, pick a backend,
+export portable prompts, control cost, extend the team, then the
+guarantees (standing orders, ADRs) and the verification record.
+Everything reference-heavy is collapsible.
 ## Mission spec format
 
 A mission is a JSON file: `name`, `description`, and the required
@@ -258,6 +261,51 @@ feedback, up to `max_iterations`, then blocks. A failed gate without
 (e.g. "set tests_passed=true only when all tests are written AND passing").
 Real models read flags literally; ambiguous definitions cause legitimate
 blocks.
+
+## Default pipeline (what runs when you omit `stages`)
+
+| # | Stage | Role | Gate | Bounces to |
+|---|---|---|---|---|
+| 1 | architect | architect | none | - |
+| 2 | interface-signoff | owner | `human` (your typed `APPROVE`) | - |
+| 3 | prototype | implementer | none | - |
+| 4 | prototype-review | owner | `human` (your typed `APPROVE`) | - |
+| 5 | implementer | implementer | `always` | - |
+| 6 | test | tester | `require_flag` (`tests_passed`) | implementer |
+| 7 | review | reviewer | `require_verdict` (`GO`) | implementer |
+| 8 | security | security | `require_verdict` (`GO`) | implementer |
+| 9 | qa | qa | `require_verdict` (`GO`) | architect |
+| 10 | uat | uat (Fry) | `require_verdict` (`GO`) | implementer |
+| 11 | release-prep | devops | none | - |
+| 12 | final-gate | owner | `human` (your typed `APPROVE`) | - |
+| 13 | debrief | supervisor (Bender) | `always` (informational) | - |
+
+Stages 7 and 8 share `parallel_group: "audit"` and run **concurrently**
+(ADR-011): one round trip instead of two. Stages 2-4 are the prototype-first
+gates (ADR-009): before any build code is generated, you sign off on the
+declared target interfaces (`interfaces`) and review a prototype; rejected
+sign-offs block the run, and `--resume` replays from there. The debrief runs
+only after the human gate passes and can never block the mission (ADR-007).
+
+Default settings when the mission spec does not say otherwise:
+
+| Setting | Default | Notes |
+|---|---|---|
+| `max_iterations` | 3 | retry budget per stage before the mission blocks |
+| `adapter` | `mock` | offline, deterministic; or any live backend: `mistral`, `anthropic`, `google`, `ollama`, `openai-compat`, `openclaw`, `qwen`, `deepseek`, `glm`, `kimi` (see [Adapters](#adapters)) |
+| `profile` | `full` | `lite` for small missions (10 stages) |
+| `context_budget` | 4000 chars | context given to a stage: recent output verbatim, older stages as summaries |
+| stage `model` / mission `model` | none | per-stage model tiering, passed to any live adapter's port |
+| `MISTRAL_MODEL` | `mistral-large-latest` | fallback when no model is set |
+| API pacing | 1 request / second minimum | 429/5xx and socket timeouts retried with backoff |
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | mission complete (every gate passed, including your sign-off, and the debrief was recorded) |
+| 1 | mission blocked: a gate failed without a bounce target, `max_iterations` was exceeded, or sign-off was not given |
+| 2 | invalid mission spec: the mission file failed validation (bad gates, duplicate stages, unknown roles, missing `interfaces`); the CLI prints a clean error instead of a traceback |
 
 ## Adapters
 
@@ -379,6 +427,34 @@ export snapshot of all 18 packs; full documentation is in
 
 </details>
 
+## Cost controls (v0.3)
+
+The first post-deployment debrief could only *estimate* what a mission cost;
+v0.3 closed that gap so the next debrief reports measured, smaller numbers:
+
+- **Metering:** every stage output carries a `usage` block;
+  `stages.json` ends with a summed `cost` block, and the CLI prints
+  `cost: N LLM calls, X input tokens, Y output tokens` after every run.
+  The debrief reads it from data, not estimates.
+- **Lite profile:** `"profile": "lite"` runs a 10-stage bench for small
+  missions (review absorbs the security checklist, QA absorbs UAT and
+  release checks); every quality verdict still gates before your sign-off.
+- **Model tiering:** a stage (or the whole mission) can set `"model"`, so
+  routine stages run on a cheap model and judgment stages on a strong one.
+  `MISTRAL_MODEL` stays the fallback.
+- **Context trimming:** only the most recent stage output travels verbatim;
+  earlier stages travel as summaries within a `context_budget` (default
+  4000 chars), so input tokens no longer grow with pipeline length.
+- **Resume:** `--resume` reuses stages that already passed their gate and
+  replays from the first unfinished stage; resumed stages don't count as
+  new LLM calls, and your sign-off is never carried over — the final gate
+  always re-asks.
+
+Two process rules from the same review are standing practice, not code: run
+every mission mock-first before any live run, and batch repository
+operations (single-commit pushes, verification by commit SHA plus targeted
+spot-checks).
+
 ## Adding a role
 
 The role registry is a plain dict in `league_harness/agents.py`. Add an
@@ -393,43 +469,6 @@ ROLES["data-scientist"] = {
               "experiment. Report metrics with confidence, not vibes.",
 }
 ```
-
-## Default pipeline (what runs when you omit `stages`)
-
-| # | Stage | Role | Gate | Bounces to |
-|---|---|---|---|---|
-| 1 | architect | architect | none | - |
-| 2 | interface-signoff | owner | `human` (your typed `APPROVE`) | - |
-| 3 | prototype | implementer | none | - |
-| 4 | prototype-review | owner | `human` (your typed `APPROVE`) | - |
-| 5 | implementer | implementer | `always` | - |
-| 6 | test | tester | `require_flag` (`tests_passed`) | implementer |
-| 7 | review | reviewer | `require_verdict` (`GO`) | implementer |
-| 8 | security | security | `require_verdict` (`GO`) | implementer |
-| 9 | qa | qa | `require_verdict` (`GO`) | architect |
-| 10 | uat | uat (Fry) | `require_verdict` (`GO`) | implementer |
-| 11 | release-prep | devops | none | - |
-| 12 | final-gate | owner | `human` (your typed `APPROVE`) | - |
-| 13 | debrief | supervisor (Bender) | `always` (informational) | - |
-
-Stages 7 and 8 share `parallel_group: "audit"` and run **concurrently**
-(ADR-011): one round trip instead of two. Stages 2-4 are the prototype-first
-gates (ADR-009): before any build code is generated, you sign off on the
-declared target interfaces (`interfaces`) and review a prototype; rejected
-sign-offs block the run, and `--resume` replays from there. The debrief runs
-only after the human gate passes and can never block the mission (ADR-007).
-
-Default settings when the mission spec does not say otherwise:
-
-| Setting | Default | Notes |
-|---|---|---|
-| `max_iterations` | 3 | retry budget per stage before the mission blocks |
-| `adapter` | `mock` | offline, deterministic; or any live backend: `mistral`, `anthropic`, `google`, `ollama`, `openai-compat`, `openclaw`, `qwen`, `deepseek`, `glm`, `kimi` (see [Adapters](#adapters)) |
-| `profile` | `full` | `lite` for small missions (10 stages) |
-| `context_budget` | 4000 chars | context given to a stage: recent output verbatim, older stages as summaries |
-| stage `model` / mission `model` | none | per-stage model tiering, passed to any live adapter's port |
-| `MISTRAL_MODEL` | `mistral-large-latest` | fallback when no model is set |
-| API pacing | 1 request / second minimum | 429/5xx and socket timeouts retried with backoff |
 
 ## Standing orders (built into every role)
 
@@ -471,34 +510,6 @@ The short version; full context, options and consequences in
 
 </details>
 
-## Cost controls (v0.3)
-
-The first post-deployment debrief could only *estimate* what a mission cost;
-v0.3 closed that gap so the next debrief reports measured, smaller numbers:
-
-- **Metering:** every stage output carries a `usage` block;
-  `stages.json` ends with a summed `cost` block, and the CLI prints
-  `cost: N LLM calls, X input tokens, Y output tokens` after every run.
-  The debrief reads it from data, not estimates.
-- **Lite profile:** `"profile": "lite"` runs a 10-stage bench for small
-  missions (review absorbs the security checklist, QA absorbs UAT and
-  release checks); every quality verdict still gates before your sign-off.
-- **Model tiering:** a stage (or the whole mission) can set `"model"`, so
-  routine stages run on a cheap model and judgment stages on a strong one.
-  `MISTRAL_MODEL` stays the fallback.
-- **Context trimming:** only the most recent stage output travels verbatim;
-  earlier stages travel as summaries within a `context_budget` (default
-  4000 chars), so input tokens no longer grow with pipeline length.
-- **Resume:** `--resume` reuses stages that already passed their gate and
-  replays from the first unfinished stage; resumed stages don't count as
-  new LLM calls, and your sign-off is never carried over — the final gate
-  always re-asks.
-
-Two process rules from the same review are standing practice, not code: run
-every mission mock-first before any live run, and batch repository
-operations (single-commit pushes, verification by commit SHA plus targeted
-spot-checks).
-
 ## Test suite
 
 Run everything with `python -m unittest discover -s tests` (130 tests across
@@ -524,15 +535,13 @@ expand:
 
 </details>
 
-## Exit codes
+## Safety rules
 
-| Code | Meaning |
-|---|---|
-| 0 | mission complete (every gate passed, including your sign-off, and the debrief was recorded) |
-| 1 | mission blocked: a gate failed without a bounce target, `max_iterations` was exceeded, or sign-off was not given |
-| 2 | invalid mission spec: the mission file failed validation (bad gates, duplicate stages, unknown roles, missing `interfaces`); the CLI prints a clean error instead of a traceback |
+`--auto-approve` skips interactive sign-off and is for CI and testing only.
+Nothing is ever published, deployed, or released without the owner's explicit
+approval.
 
-## Architecture and history
+## Repository map
 
 - `docs/architecture.md` - component layout and the thirteen ADRs
 - `docs/readme-standard.md` - the README standard every League-built project drafts its README with
@@ -543,12 +552,6 @@ expand:
 - `docs/phases.md` - the League's mission phases, with the phase picture (`docs/phases-diagram.svg`, light and dark variants)
 - `docs/session-log-2026-11-26.md` - the full record of the founding session
 - `tools/make_git_repo.py` - stdlib fallback that hand-builds a valid `.git` object store where the git binary is unavailable
-
-## Safety rules
-
-`--auto-approve` skips interactive sign-off and is for CI and testing only.
-Nothing is ever published, deployed, or released without the owner's explicit
-approval.
 
 ---
 
