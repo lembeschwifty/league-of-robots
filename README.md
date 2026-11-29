@@ -49,23 +49,15 @@ pass the work along or send it back to be fixed.
 
 ```mermaid
 flowchart TD
-    A["You write what you want done"] --> B["The team plans it and builds a
-small prototype first"]
-    B --> C{"Happy with the plan
-and the prototype?"}
+    A["You write what you want done"] --> B["The team plans it and builds a<br/>small prototype first"]
+    B --> C{"Happy with the plan<br/>and the prototype?"}
     C -- "Not yet" --> B
-    C -- "Yes, approved" --> D["The team builds
-the full thing"]
-    D --> E{"All checks pass? (tests,
-code review, security, quality,
-real-user testing)"}
+    C -- "Yes, approved" --> D["The team builds<br/>the full thing"]
+    D --> E{"All checks pass? (tests,<br/>code review, security, quality,<br/>real-user testing)"}
     E -- "A problem is found" --> D
-    E -- "Yes" --> F{"Your final sign-off?
-(type APPROVE)"}
-    F -- "Anything else" --> G["Blocked:
-nothing ships"]
-    F -- "APPROVE" --> H["Done! A full mission report
-is written for you"]
+    E -- "Yes" --> F{"Your final sign-off?<br/>you type APPROVE"}
+    F -- "Anything else" --> G["Blocked:<br/>nothing ships"]
+    F -- "APPROVE" --> H["Done! A full mission report<br/>is written for you"]
 ```
 
 **If any check fails, the work goes back to be fixed, not forward to be
