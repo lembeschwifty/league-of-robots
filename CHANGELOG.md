@@ -77,6 +77,13 @@ Dates are YYYY-MM-DD.
   per-backend usage) and a README section.
 
 ### Changed
+- **Flowchart format corrected (owner request, Nov 29 2026)**: the README
+  mission-flow diagram moved from Mermaid to a hand-authored SVG
+  (`docs/mission-flow.svg`): a real `<title>`/`<desc>` for screen readers,
+  alt text on the embed, the same computed-contrast color palette (>= 7:1),
+  2px borders, 15px system text, and a white background so the chart stays
+  readable in GitHub dark mode. Same nine nodes, same two loops back
+  (rejected prototype, failed checks), same final gate.
 - **README slimmed (Don Bot pass, owner request)**: the adapters,
   prompt-packs, cost-controls, adding-a-role, standing-orders, ADR and
   test-suite sections moved to the GitHub Pages site (facts unchanged,

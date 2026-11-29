@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 880" width="680" height="880" role="img" aria-labelledby="t d">
+  <title id="t">League of Robots mission flow</title>
+  <desc id="d">You describe a task. The AI team plans it and builds a small prototype, which you approve or send back. After approval the team builds the full work, which must pass tests, code review, security, quality and real-user checks; a failed check sends the work back to the build to be fixed. You then give the final sign-off by typing APPROVE: approval completes the mission and a full mission report is written; anything else blocks the run and nothing ships.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+  <style>
+    text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif}
+    .n{font-size:15px;font-weight:600;text-anchor:middle}
+    .l{font-size:13px;fill:#24292f;font-weight:600}
+    .edge{fill:none;stroke:#57606a;stroke-width:2;marker-end:url(#arrow)}
+    .work{fill:#e0f2fe;stroke:#0369a1;stroke-width:2}
+    .you{fill:#fef9c3;stroke:#a16207;stroke-width:2}
+    .check{fill:#dcfce7;stroke:#15803d;stroke-width:2}
+    .done{fill:#ede9fe;stroke:#7c3aed;stroke-width:2}
+    .bad{fill:#fee2e2;stroke:#b91c1c;stroke-width:2}
+    .t-work{fill:#0c4a6e}
+    .t-you{fill:#713f12}
+    .t-check{fill:#14532d}
+    .t-done{fill:#4c1d95}
+    .t-bad{fill:#7f1d1d}
+  </style>
+
+  <rect x="0" y="0" width="680" height="880" fill="#ffffff"/>
+
+  <rect class="work" x="170" y="16" width="340" height="48" rx="10"/>
+  <text class="n t-work" x="340" y="45">You write what you want done</text>
+
+  <path class="edge" d="M340,64 V88"/>
+  <rect class="work" x="150" y="92" width="380" height="60" rx="10"/>
+  <text class="n t-work" x="340" y="117">The team plans it and builds a</text>
+  <text class="n t-work" x="340" y="139">small prototype first</text>
+
+  <path class="edge" d="M340,152 V180"/>
+  <path class="you" d="M340,184 L550,248 L340,312 L130,248 Z"/>
+  <text class="n t-you" x="340" y="243">Happy with the plan</text>
+  <text class="n t-you" x="340" y="265">and the prototype?</text>
+
+  <path class="edge" d="M130,248 H60 V122 H144"/>
+  <text class="l" x="95" y="238" text-anchor="middle">Not yet</text>
+
+  <path class="edge" d="M340,312 V340"/>
+  <text class="l" x="352" y="331">Yes, approved</text>
+
+  <rect class="work" x="190" y="344" width="300" height="48" rx="10"/>
+  <text class="n t-work" x="340" y="373">The team builds the full thing</text>
+
+  <path class="edge" d="M340,392 V420"/>
+  <path class="check" d="M340,424 L580,500 L340,576 L100,500 Z"/>
+  <text class="n t-check" x="340" y="485">All checks pass? (tests,</text>
+  <text class="n t-check" x="340" y="507">review, security, quality,</text>
+  <text class="n t-check" x="340" y="529">real-user testing)</text>
+
+  <path class="edge" d="M100,500 H30 V368 H184"/>
+  <text class="l" x="10" y="446">A problem is</text>
+  <text class="l" x="10" y="462">found</text>
+
+  <path class="edge" d="M340,576 V596"/>
+  <text class="l" x="352" y="592">Yes</text>
+
+  <path class="you" d="M340,600 L560,676 L340,752 L120,676 Z"/>
+  <text class="n t-you" x="340" y="671">Your final sign-off?</text>
+  <text class="n t-you" x="340" y="693">you type APPROVE</text>
+
+  <path class="edge" d="M340,752 V772 H170 V794"/>
+  <text class="l" x="250" y="766" text-anchor="middle">APPROVE</text>
+  <path class="edge" d="M340,772 H530 V794"/>
+  <text class="l" x="435" y="766" text-anchor="middle">Anything else</text>
+
+  <rect class="done" x="60" y="800" width="360" height="56" rx="10"/>
+  <text class="n t-done" x="240" y="824">Done! A full mission report</text>
+  <text class="n t-done" x="240" y="846">is written for you</text>
+
+  <rect class="bad" x="420" y="800" width="220" height="56" rx="10"/>
+  <text class="n t-bad" x="530" y="824">Blocked:</text>
+  <text class="n t-bad" x="530" y="846">nothing ships</text>
+</svg>
