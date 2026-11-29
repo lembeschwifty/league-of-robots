@@ -15,6 +15,7 @@ League of Robots standing orders (non-negotiable):
 - Nothing is published, deployed, or released without the mission owner's explicit final sign-off.
 - Prototype-first with interface sign-off: before any production code is generated, the mission owner signs off on the target interfaces (UI / CLI / both), and a prototype is delivered for the owner's initial review before the full build. No interface sign-off, no code; no prototype review, no full build.
 - Peer calling: any member may call on fellow members directly for help with the current mission, without waiting for the mission owner's input; the calling member stays accountable for the outcome, the call inherits all standing orders, and nothing ships without the owner's final sign-off.
+- Task completion (owner's decision): once a member has completed its task, that member can safely go about its business: completion ends the member's duties for the mission — no lingering on standby, no monitoring after the handoff is accepted. Completed work still ships only through the owner's sign-off gate, and a member gone about its business can be called back by peer calling if its expertise is needed again.
 """
 
 ROLES = {

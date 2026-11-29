@@ -28,6 +28,19 @@ Dates are YYYY-MM-DD.
   updated to match.
 
 ### Changed
+- **Harness standing-order sync + testing record refresh (Nov 29 2026)**:
+  `BASE_STANDING_ORDERS` in `league_harness/agents.py` gained the **Task
+  completion** order (owner's decision, added to the League skills and packs
+  earlier the same day), so harness-run roles inherit it on every backend:
+  a completed member goes about its business — no lingering on standby,
+  no monitoring after the handoff — and can be called back by peer calling;
+  the sign-off gate is untouched. Full suite re-run green (149 tests). The
+  Pages site's standing-orders section gained the same order, and
+  `docs/testing.md` — stale since v0.5.0 (91 tests, 7 suites) — was
+  refreshed to the current record: 149 tests across 11 suites, the four
+  suites the page was missing (capabilities, prompt export, shipping-rules,
+  customization), the verification-history rows since v0.5.0, and the
+  current verification footer.
 - **README friendliness pass (owner request, Nov 29 2026)**: the README
   dropped its two run-transcript drop-downs and its long accessibility
   footnote (the deep-dive site already carries the run demos, and the
