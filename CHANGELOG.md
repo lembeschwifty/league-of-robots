@@ -61,6 +61,18 @@ Dates are YYYY-MM-DD.
   is now a collapsible drop-down; the verification footer updated to
   v0.6.0 + Unreleased (2026-11-29).
 
+- **README lean pass (Don Bot + Robot 1-X, 2026-11-29)**: a new "Why use
+  the League of Robots?" section leads with 8 owner-verified highlights
+  (human release gate, bounce-back quality gates, paper trail, free
+  offline dry runs, 11-backend portability, prototype-first, cost
+  controls, 130-test CI). Bloat reduced without changing any fact:
+  duplicated paper-trail file descriptions merged, the full run
+  transcript and stage-order example moved into collapsible drop-downs,
+  the standing-orders list condensed to one paragraph, and adapter/
+  prompt-pack/pipeline prose tightened (front-load, one job per
+  sentence). Required README-standard sections (requirements, tested
+  quick start, honest limitations) kept intact; pack count updated to 18
+  after Preacherbot's export.
 ### Fixed
 - `tests/test_check_shipping_rules.py`: `SCRIPT` was resolved relative to the
   test-runner's cwd, so the subprocess could not find
