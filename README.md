@@ -208,7 +208,7 @@ configuration (all 11 backends, streaming, capability negotiation), the
 portable prompt packs, cost controls, the complete ADR record, all 149
 tests per suite, and two complete demo runs you can reproduce offline
 with zero keys: a happy-path build of a small CLI tool, and the same run
-where a quality gate catches a failing test and bounces it back.
+where a quality gate catches a failing test and bounces it back. Each demo has a **Verbose output** pill, off by default, that reveals the complete per-stage records from the real run.
 
 ## Exit codes
 

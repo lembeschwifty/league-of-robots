@@ -17,6 +17,11 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **Verbose output toggle on the site's demo runs**: a pill switch,
+  off by default, on both demo sections; when enabled it shows the complete
+  per-stage records (`stages.json`, verbatim) from the real mock-adapter
+  demo runs, including gate verdicts, findings, bounce routing and usage
+  meters for every stage.
 - **iZac, the Orchestrator, joins the League (19th member)**: canonical
   role skill `league-orchestrator-izac` — synchronization and orchestration
   of all members on multi-member efforts: one shared picture, sequenced

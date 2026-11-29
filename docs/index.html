@@ -94,6 +94,15 @@
   .walk-actions button{font:inherit;font-weight:600;padding:6px 14px;border-radius:6px;cursor:pointer;border:1px solid var(--border);background:var(--panel);color:var(--text)}
   .walk-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 </style>
+<style>
+  .verbrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0 0}
+  .pill{font:inherit;font-size:13px;font-weight:600;padding:4px 14px;border-radius:999px;border:1px solid var(--border);background:var(--panel);color:var(--text);cursor:pointer}
+  .pill:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+  .pill[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+  .pill::before{content:"\25CF  ";font-size:10px}
+  .pill[aria-pressed="false"]::before{content:"\25CB  ";font-size:10px;color:var(--muted)}
+  pre.verbose{margin-top:10px;max-height:520px;overflow:auto}
+</style>
 <script>
 (function () {
   var path = document.getElementById('walk-path');
@@ -307,6 +316,320 @@ final-gate        Stage complete.
 debrief           Pipeline coordinated; acceptance criteria tracked; no blockers.</code></pre>
 <p class="muted">With the mock adapter these summaries are placeholders — the point of the demo is the machinery: 13 stages, 3 human gates, 6 quality gates, one paper-trail folder, one cost line. Attach a live adapter and the same machinery does real work.</p>
 
+<p class="verbrow"><button type="button" class="pill" id="verbose-demo" aria-pressed="false" aria-controls="verbose-demo-records">Verbose output</button><span class="muted">Off by default. Turn it on to read everything this run generated: the complete <code>stages.json</code>, every stage record verbatim.</span></p>
+<pre id="verbose-demo-records" class="verbose" hidden><code>{
+  "mission": "demo-toc-tool",
+  "started_at": "2026-11-29T08:17:47+0000",
+  "stages": [
+    {
+      "stage": "capabilities",
+      "role": "orchestrator",
+      "attempt": 0,
+      "capabilities": {
+        "adapter": "mock",
+        "model": null,
+        "streaming": true,
+        "json": "prompt",
+        "context_chars": 60000,
+        "max_output_chars": 100000
+      }
+    },
+    {
+      "stage": "architect",
+      "role": "architect",
+      "attempt": 1,
+      "output": {
+        "role": "architect",
+        "stage": "architect",
+        "summary": "Requirements clarified, design produced, acceptance criteria defined.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "interface-signoff",
+      "role": "owner",
+      "attempt": 1,
+      "output": {
+        "role": "owner",
+        "stage": "interface-signoff",
+        "summary": "Stage complete.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "prototype",
+      "role": "implementer",
+      "attempt": 1,
+      "output": {
+        "role": "implementer",
+        "stage": "prototype",
+        "summary": "Feature implemented per the approved design; deviations: none.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "prototype-review",
+      "role": "owner",
+      "attempt": 1,
+      "output": {
+        "role": "owner",
+        "stage": "prototype-review",
+        "summary": "Stage complete.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "implementer",
+      "role": "implementer",
+      "attempt": 1,
+      "output": {
+        "role": "implementer",
+        "stage": "implementer",
+        "summary": "Feature implemented per the approved design; deviations: none.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "test",
+      "role": "tester",
+      "attempt": 1,
+      "output": {
+        "role": "tester",
+        "stage": "test",
+        "summary": "All acceptance-criteria tests written and passing.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "review",
+      "role": "reviewer",
+      "attempt": 1,
+      "output": {
+        "role": "reviewer",
+        "stage": "review",
+        "summary": "Code review clean: quality, correctness, maintainability all check out.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "security",
+      "role": "security",
+      "attempt": 1,
+      "output": {
+        "role": "security",
+        "stage": "security",
+        "summary": "Audit clean: no vulnerable dependencies, injection risks, secrets or misconfigurations found.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "qa",
+      "role": "qa",
+      "attempt": 1,
+      "output": {
+        "role": "qa",
+        "stage": "qa",
+        "summary": "End-to-end verification of every reported feature complete.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "uat",
+      "role": "uat",
+      "attempt": 1,
+      "output": {
+        "role": "uat",
+        "stage": "uat",
+        "summary": "UAT complete: standard and edge-case user journeys pass with per-scenario verdicts.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "release-prep",
+      "role": "devops",
+      "attempt": 1,
+      "output": {
+        "role": "devops",
+        "stage": "release-prep",
+        "summary": "Release prepared: build and packaging verified, portable, deploy-ready pending sign-off.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "final-gate",
+      "role": "owner",
+      "attempt": 1,
+      "output": {
+        "role": "owner",
+        "stage": "final-gate",
+        "summary": "Stage complete.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "debrief",
+      "role": "supervisor",
+      "attempt": 1,
+      "output": {
+        "role": "supervisor",
+        "stage": "debrief",
+        "summary": "Pipeline coordinated; acceptance criteria tracked; no blockers.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    }
+  ],
+  "status": "complete",
+  "cost": {
+    "llm_calls": 13,
+    "input_tokens": 0,
+    "output_tokens": 0
+  },
+  "finished_at": "2026-11-29T08:17:47+0000"
+}</code></pre>
+
 <h2 id="demo-failure">Demo: a quality gate catches a failing test</h2>
 <p>The mock adapter accepts <code>simulate_failures</code> — directives that make a named stage fail its gate the first N times. Here the test stage fails once (<code>examples/missions/demo-toc-tool-with-failure.json</code>):</p>
 <pre><code>{ ..., "simulate_failures": [{"stage": "test", "times": 1}] }</code></pre>
@@ -321,6 +644,366 @@ test, attempt 2:  verdict=GO     findings=[]
   -> re-checked after the fix, passed</code></pre>
 <p>Seen as a step order, the whole run reads: <code>architect -&gt; interface-signoff -&gt; prototype -&gt; prototype-review -&gt; implementer -&gt; test -&gt; implementer -&gt; test -&gt; review -&gt; security -&gt; qa -&gt; uat -&gt; release-prep -&gt; final-gate -&gt; debrief</code>, outcome: complete. Notice <code>test -&gt; implementer -&gt; test</code>: the gate caught the failure, returned the work with the findings attached, and re-checked it.</p>
 <p>The failure never went forward. It went back to the implementer with the findings attached, was fixed, and was re-verified before the mission was allowed to continue. If it can't be fixed within <code>max_iterations</code>, the mission blocks instead of shipping something broken.</p>
+
+<p class="verbrow"><button type="button" class="pill" id="verbose-demo-failure" aria-pressed="false" aria-controls="verbose-demo-failure-records">Verbose output</button><span class="muted">Off by default. Turn it on to read everything this run generated: the complete <code>stages.json</code>, both test attempts, the bounce record and the re-check.</span></p>
+<pre id="verbose-demo-failure-records" class="verbose" hidden><code>{
+  "mission": "demo-toc-tool-with-failure",
+  "started_at": "2026-11-29T08:17:47+0000",
+  "stages": [
+    {
+      "stage": "capabilities",
+      "role": "orchestrator",
+      "attempt": 0,
+      "capabilities": {
+        "adapter": "mock",
+        "model": null,
+        "streaming": true,
+        "json": "prompt",
+        "context_chars": 60000,
+        "max_output_chars": 100000
+      }
+    },
+    {
+      "stage": "architect",
+      "role": "architect",
+      "attempt": 1,
+      "output": {
+        "role": "architect",
+        "stage": "architect",
+        "summary": "Requirements clarified, design produced, acceptance criteria defined.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "interface-signoff",
+      "role": "owner",
+      "attempt": 1,
+      "output": {
+        "role": "owner",
+        "stage": "interface-signoff",
+        "summary": "Stage complete.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "prototype",
+      "role": "implementer",
+      "attempt": 1,
+      "output": {
+        "role": "implementer",
+        "stage": "prototype",
+        "summary": "Feature implemented per the approved design; deviations: none.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "prototype-review",
+      "role": "owner",
+      "attempt": 1,
+      "output": {
+        "role": "owner",
+        "stage": "prototype-review",
+        "summary": "Stage complete.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "implementer",
+      "role": "implementer",
+      "attempt": 1,
+      "output": {
+        "role": "implementer",
+        "stage": "implementer",
+        "summary": "Feature implemented per the approved design; deviations: none.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "test",
+      "role": "tester",
+      "attempt": 1,
+      "output": {
+        "role": "tester",
+        "stage": "test",
+        "summary": "All acceptance-criteria tests written and passing.",
+        "verdict": "NO-GO",
+        "passed": false,
+        "tests_passed": false,
+        "findings": [
+          "Simulated failure #1 injected by mission spec."
+        ],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "implementer",
+      "role": "implementer",
+      "attempt": 1,
+      "output": {
+        "role": "implementer",
+        "stage": "implementer",
+        "summary": "Feature implemented per the approved design; deviations: none.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "test",
+      "role": "tester",
+      "attempt": 2,
+      "output": {
+        "role": "tester",
+        "stage": "test",
+        "summary": "All acceptance-criteria tests written and passing.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "review",
+      "role": "reviewer",
+      "attempt": 1,
+      "output": {
+        "role": "reviewer",
+        "stage": "review",
+        "summary": "Code review clean: quality, correctness, maintainability all check out.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "security",
+      "role": "security",
+      "attempt": 1,
+      "output": {
+        "role": "security",
+        "stage": "security",
+        "summary": "Audit clean: no vulnerable dependencies, injection risks, secrets or misconfigurations found.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "qa",
+      "role": "qa",
+      "attempt": 1,
+      "output": {
+        "role": "qa",
+        "stage": "qa",
+        "summary": "End-to-end verification of every reported feature complete.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "uat",
+      "role": "uat",
+      "attempt": 1,
+      "output": {
+        "role": "uat",
+        "stage": "uat",
+        "summary": "UAT complete: standard and edge-case user journeys pass with per-scenario verdicts.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "release-prep",
+      "role": "devops",
+      "attempt": 1,
+      "output": {
+        "role": "devops",
+        "stage": "release-prep",
+        "summary": "Release prepared: build and packaging verified, portable, deploy-ready pending sign-off.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "final-gate",
+      "role": "owner",
+      "attempt": 1,
+      "output": {
+        "role": "owner",
+        "stage": "final-gate",
+        "summary": "Stage complete.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    },
+    {
+      "stage": "debrief",
+      "role": "supervisor",
+      "attempt": 1,
+      "output": {
+        "role": "supervisor",
+        "stage": "debrief",
+        "summary": "Pipeline coordinated; acceptance criteria tracked; no blockers.",
+        "verdict": "GO",
+        "passed": true,
+        "tests_passed": true,
+        "findings": [],
+        "decisions": [],
+        "challenges": [],
+        "artifacts": [],
+        "usage": {
+          "input_tokens": 0,
+          "output_tokens": 0,
+          "model": "mock"
+        }
+      }
+    }
+  ],
+  "status": "complete",
+  "cost": {
+    "llm_calls": 15,
+    "input_tokens": 0,
+    "output_tokens": 0
+  },
+  "finished_at": "2026-11-29T08:17:47+0000"
+}</code></pre>
 
 <h2 id="gates">Gates and bounce-back routing</h2>
 <table>
@@ -450,6 +1133,20 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <footer>
   Documentation owner: Robot 1-X, League of Robots. Demo runs executed against the harness source at v0.6.0 + Unreleased (Python 3.12, mock adapter, <code>--auto-approve</code>, Nov 29 2026). Feedback: open an issue in <a href="https://github.com/lembeschwifty/league-of-robots">the repository</a>.
 </footer>
+
+<script>
+(function () {
+  document.querySelectorAll('button.pill').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var on = b.getAttribute('aria-pressed') === 'true';
+      b.setAttribute('aria-pressed', on ? 'false' : 'true');
+      b.setAttribute('aria-label', 'Verbose output, ' + (on ? 'off' : 'on'));
+      var t = document.getElementById(b.getAttribute('aria-controls'));
+      if (t) { t.hidden = on; }
+    });
+  });
+})();
+</script>
 
 </div></body>
 </html>
