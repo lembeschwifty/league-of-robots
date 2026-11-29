@@ -56,6 +56,7 @@ Behavior:
 | `prompts/league-underboss-joey.md` | Second in command: veto authority over the inspector |
 | `prompts/league-devil-robot-devil.md` | Adversarial devil's advocate |
 | `prompts/league-preacherbot.md` | Document nagger: spelling and comprehension review, clarity rating, League sermon |
+| `prompts/league-janitor-hedonismbot.md` | Janitor: sweeps leftover run artifacts, scratch and temp files when garbage exists; manifest first, durable files never touched |
 | `prompts/league-orchestrator-izac.md` | Orchestrator: synchronizes and orchestrates all members alongside the supervisor (Bender decides, iZac keeps the room in sync) |
 
 ## Using a pack with any backend

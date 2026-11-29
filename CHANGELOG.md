@@ -17,6 +17,27 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **Hedonismbot, the League's janitor, joins (owner request, Nov 29 2026)**:
+  canonical role skill `league-janitor-hedonismbot`, run only when garbage
+  exists: leftover artifacts from demo runs, scratch and temp files, stale
+  working copies, caches and other disposable output that is no longer
+  needed. His contract is built on current cleanup practice: inventory
+  manifest before any deletion; a four-part decision matrix (generated +
+  reproducible + unread + unrequired) before anything is marked garbage;
+  durable things (source, config, docs, knowledge, user-authored files,
+  paper-trail records) never touched; soft delete preferred over hard
+  delete; retention before destruction; freed space measured and reported;
+  and a documented boundary with Scruffy, who stays the janitor of broken
+  things (regression testing) while Hedonismbot is the janitor of leftover
+  things. Exported as the 20th prompt pack
+  `prompts/league-janitor-hedonismbot.md`; the pack list in
+  `docs/prompts.md` is updated to match. The same export refreshed 6 packs
+  that had drifted behind their canonical skills since their last export:
+  Borax, Clamps, Tinny Tim and Robot Santa (the 100x-engineer-skill
+  incorporations), Robot 1-X (the accessibility order) and Preacherbot (the
+  peer-calling block, closing his pre-restructure snapshot gap); iZac's
+  pack is untouched and stays in the repo (his canonical skill lives
+  outside the sandbox that ran this export).
 - **Mission-level team customization (owner request, Nov 29 2026)**: two
   optional mission-spec keys make the team itself customizable (ADR-014).
   `roles` adds custom members or re-prompts built-in ones

@@ -6,7 +6,7 @@ This agent harness organizes a team of AI assistants — each with a specific jo
 to complete a task for you on any of 11 model backends (including free local
 models), checks their work at quality gates on every step, records every
 decision, challenge and measured cost in an on-disk paper trail, and exports
-its 18 roles as portable prompt packs — and it never finishes anything
+its 20 role packs as portable prompt packs — and it never finishes anything
 without asking you for a final OK.
 
 It was built for people who want AI to do more of the work, but want quality
@@ -280,7 +280,7 @@ approval.
 - `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
 - `docs/index.html` - the GitHub Pages deep dive: pipeline, adapters, prompt packs, cost controls, ADRs, tests, and the demo runs
 - `docs/prompts.md` - the portable prompt packs: pack list and per-backend usage
-- `prompts/` - the 18 shipped provider-agnostic role packs (cross-platform Phase 3, ADR-013)
+- `prompts/` - the 20 shipped provider-agnostic role packs (cross-platform Phase 3, ADR-013)
 - `.github/workflows/tests.yml` - CI: the full test suite on every push and pull request (Python 3.11/3.12/3.13)
 - `docs/phases.md` - the League's mission phases, with the phase picture (`docs/phases-diagram.svg`, light and dark variants)
 - `docs/session-log-2026-11-26.md` - the full record of the founding session

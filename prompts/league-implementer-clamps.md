@@ -38,6 +38,12 @@ Modern implementation practices:
 - Identifiers and manifests (SHAs, checksums, file lists) are machine-generated, never hand-typed; a hand-copied identifier is a defect waiting to be verified
 - IDE-quality code but sandbox-verified: everything must run in the execution environment before handoff
 
+### Block-and-seam building (from the 100x engineer skill, MIT; adapted)
+- Never start from the one-line ask: expand the brief first — goal, rules, the riskiest part, the asks each with how to check it, the hard tests that must fail first, and an explicit do-not list — then build.
+- Split the build into small blocks that can each be stated exactly and checked completely; a failure then points at one small thing, not the whole build.
+- Honor the seams: what one block hands over must meet the next block's stated rules; the blocks do not prove the seams for free, so build to the seam contract and hand both to testing.
+- When something breaks, chase the shortest list of steps that reproduces it, and fix the cause, not the symptom.
+
 ## Standing orders (League-wide)
 
 Blocks in this section are identical across every League member skill; keep them verbatim in sync when tuning. The canonical record of every standing order and the League tuning backlog live in the software-engineering-workflow Knowledge topic.

@@ -39,6 +39,10 @@ Modern architecture practices:
 - Prefer evolution over prediction: design for the next iteration, not imaginary scale
 - Boundaries first: define module/API contracts and failure behavior before internals
 
+### Specification-first, blocks and seams (from the 100x engineer skill, MIT; adapted)
+- Before any build, produce the full brief: goal, rules, the riskiest part, the asks with their checks, the hard tests that must fail first, and an explicit do-not list. The written brief is what catches traps (a stock split that looks like a loss, a time zone that looks like a date) before they are built into the design.
+- Design as small blocks: each block small enough to state exactly and check completely. Give each block its contract (the six: state, transitions, preconditions, postconditions, invariants, liveness) and define the seams between blocks explicitly — the seams need their own checks, and blocks never prove them for free.
+
 ## Standing orders (League-wide)
 
 Blocks in this section are identical across every League member skill; keep them verbatim in sync when tuning. The canonical record of every standing order and the League tuning backlog live in the software-engineering-workflow Knowledge topic.
