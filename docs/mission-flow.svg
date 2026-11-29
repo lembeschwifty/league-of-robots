@@ -3,24 +3,24 @@
   <desc id="d">You describe a task. The AI team plans it and builds a small prototype, which you approve or send back. After approval the team builds the full work, which must pass tests, code review, security, quality and real-user checks; a failed check sends the work back to the build to be fixed. You then give the final sign-off by typing APPROVE: approval completes the mission and a full mission report is written; anything else blocks the run and nothing ships.</desc>
   <defs>
     <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+      <path d="M0,0 L10,5 L0,10 z" fill="#64748b"/>
     </marker>
   </defs>
   <style>
     text{font-family:system-ui,-apple-system,'Segoe UI',sans-serif}
     .n{font-size:15px;font-weight:600;text-anchor:middle}
-    .l{font-size:13px;fill:#24292f;font-weight:600}
-    .edge{fill:none;stroke:#57606a;stroke-width:2;marker-end:url(#arrow)}
-    .work{fill:#e0f2fe;stroke:#0369a1;stroke-width:2}
-    .you{fill:#fef9c3;stroke:#a16207;stroke-width:2}
-    .check{fill:#dcfce7;stroke:#15803d;stroke-width:2}
-    .done{fill:#ede9fe;stroke:#7c3aed;stroke-width:2}
-    .bad{fill:#fee2e2;stroke:#b91c1c;stroke-width:2}
-    .t-work{fill:#0c4a6e}
-    .t-you{fill:#713f12}
-    .t-check{fill:#14532d}
-    .t-done{fill:#4c1d95}
-    .t-bad{fill:#7f1d1d}
+    .l{font-size:13px;fill:#334155;font-weight:600}
+    .edge{fill:none;stroke:#64748b;stroke-width:2;marker-end:url(#arrow)}
+    .work{fill:#dbeafe;stroke:#1d4ed8;stroke-width:2}
+    .you{fill:#fef3c7;stroke:#b45309;stroke-width:2}
+    .check{fill:#d1fae5;stroke:#047857;stroke-width:2}
+    .done{fill:#ccfbf1;stroke:#0f766e;stroke-width:2}
+    .bad{fill:#fee2e2;stroke:#dc2626;stroke-width:2}
+    .t-work{fill:#1e3a8a}
+    .t-you{fill:#78350f}
+    .t-check{fill:#064e3b}
+    .t-done{fill:#134e4a}
+    .t-bad{fill:#450a0a}
   </style>
 
   <rect class="work" x="170" y="16" width="340" height="48" rx="10"/>
