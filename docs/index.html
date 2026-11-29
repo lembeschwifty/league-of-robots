@@ -150,6 +150,12 @@
         });
         panel.appendChild(b);
       });
+    } else if (n.next) {
+      var cont = document.createElement('button');
+      cont.type = 'button';
+      cont.textContent = 'Continue';
+      cont.addEventListener('click', function () { render(n.next); });
+      panel.appendChild(cont);
     } else {
       resetBtn.hidden = false;
     }

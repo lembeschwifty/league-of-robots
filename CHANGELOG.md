@@ -170,6 +170,15 @@ Dates are YYYY-MM-DD.
   quick start, honest limitations) kept intact; pack count updated to 18
   after Preacherbot's export.
 ### Fixed
+- **Interactive walkthrough stuck after the first step (Nov 29 2026, fixed
+  same day)**: the click-through mission-flow demo rendered the intro step
+  and then offered nothing to click — non-decision steps (task, plan,
+  build) carried a next pointer the script never followed, and no Continue
+  button existed. Reproduced headlessly against the deployed HTML (zero
+  buttons after step one), fixed by giving every non-decision step a
+  Continue button, then verified headlessly: the happy path reaches the
+  done step, a rejected prototype loops back to the plan, a failed check
+  bounces to the build, and a non-APPROVE answer ends blocked.
 - `tests/test_check_shipping_rules.py`: `SCRIPT` was resolved relative to the
   test-runner's cwd, so the subprocess could not find
   `tools/check_shipping_rules.py` when the sandbox changed directory — the
