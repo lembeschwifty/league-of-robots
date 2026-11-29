@@ -17,6 +17,14 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **Preacherbot, the document nagger, joins the League**: canonical role
+  skill `league-preacherbot` — spelling and comprehension review of
+  READMEs and docs (invocation: "Review the good books"), a
+  Poor/Good/Excellent clarity rating, and a closing sermon of recommended
+  next steps addressed to the members whose specialties the findings
+  touch — exported as the 18th prompt pack
+  `prompts/league-preacherbot.md`; the pack list in `docs/prompts.md` is
+  updated to match.
 - **Capability negotiation and explicit degraded modes (cross-platform
   Phase 2, ADR-012)**: every adapter is negotiated before the first stage
   (streaming, JSON mode, context and output limits) and the negotiated

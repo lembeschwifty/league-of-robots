@@ -55,6 +55,7 @@ Behavior:
 | `prompts/league-don-bot.md` | Anti-bloat and output-integrity inspector |
 | `prompts/league-underboss-joey.md` | Second in command: veto authority over the inspector |
 | `prompts/league-devil-robot-devil.md` | Adversarial devil's advocate |
+| `prompts/league-preacherbot.md` | Document nagger: spelling and comprehension review, clarity rating, League sermon |
 
 ## Using a pack with any backend
 
