@@ -1,112 +1,101 @@
+
 # League of Robots — Agent Harness
 
 <p align="center"><img src="docs/IMG_9736.webp" alt="League of Robots logo" width="320"></p>
 
-This agent harness organizes a team of AI assistants — each with a specific job —
-to complete a task for you on any of 11 model backends (including free local
-models), checks their work at quality gates on every step, records every
-decision, challenge and measured cost in an on-disk paper trail, and exports
-its whole roster as 20 portable prompt packs — and it never finishes anything
-without asking you for a final OK.
+**One sentence:** a free Python program that turns one big AI task into a relay race across a team of AI specialists, checks their work at every step, and never finishes without asking you for a final OK.
 
-It was built for people who want AI to do more of the work, but want quality
-checks and a human decision at the end, not just a one-shot answer.
+It was built for people who want AI to do more of the work, but want quality checks and a human decision at the end — not a one-shot answer you have to trust.
 
-## Why use the League of Robots?
+## What it does
 
-The highlights, from using it on real missions:
+You describe a task in a small text file, called a "mission". The program hands that task to a team of AI specialists, one step at a time. Each step is a different job: one member plans, one builds, one tests, one reviews, one checks security, and so on. Between the steps sit **quality gates**. A gate has two options: pass the work along, or send it back to the right member to be fixed.
 
-1. **Nothing ships without your typed `APPROVE`.** Every run ends at a human
-   gate; a blocked release leaves nothing deployed.
-2. **Failed work goes back, not forward.** Quality gates bounce problems to
-   the right specialist with findings attached, up to a retry budget, then
-   block loudly instead of shipping something broken.
-3. **You get a full paper trail.** Per-stage records with retries,
-   ADR-style decisions, peer-challenge rounds, and a post-deployment
-   debrief that reports *measured* cost, not estimates.
-4. **Free to try, nothing to install.** Stdlib-only Python; the mock
-   adapter runs the whole pipeline offline with zero keys before you
-   ever spend a cent.
-5. **No vendor lock-in.** The same roles run on 11 backends, including
-   free local models (Ollama, vLLM, llama.cpp) via env-var config.
-6. **Prototype-first, by design.** It asks you to sign off on the target
-   interfaces and review a prototype *before* any production code exists.
-7. **Costs stay visible and bounded.** Metered tokens per stage, a lite
-   profile for small jobs, per-stage model tiering, context trimming,
-   and `--resume` to continue a blocked run without paying twice.
-8. **It verifies itself.** A 149-test suite runs in CI on every push
-   and pull request, and that same CI mechanically enforces the project's
-   standing rules, such as the changelog and de-personalization checks.
+> **What is a quality gate?**
+> A checkpoint between two steps. When work reaches a gate, the program checks a specific thing — did the tests pass, did the reviewer say GO, is the code secure? If the check passes, the work moves on to the next step. If it fails, the work goes **back** to the member whose job it is to fix that kind of problem, with notes on what's wrong. After a set number of retries, the run stops loudly instead of continuing with broken work. There are four kinds of checks (informational, flags like "tests passed", verdicts like "GO", and the human gate at the end), listed under "For developers" below.
 
----
+The whole run is written down as you go, in a folder you can open and read. And at the very end, the program stops and waits for **you** to type `APPROVE`. No approval, nothing ships.
 
-## How it works
+Why people use it:
 
-You describe a task in a small text file (a "mission"). The program walks it
-through a team of specialists, one step at a time. Each step is a different
-role, and between the steps are **quality gates**: checkpoints that either
-pass the work along or send it back to be fixed.
+1. **Nothing ships without your typed `APPROVE`.** Every run ends at a human gate. A blocked release leaves nothing deployed.
+2. **Failed work goes back, not forward.** When a check fails, the work bounces to the right specialist with notes on what's wrong. After a set number of retries, the run stops loudly instead of shipping something broken.
+3. **You get a full paper trail.** Every step's record (including retries), every big decision with its reasons, every time members challenged each other's choices — plus a final debrief reporting *measured* cost, not estimates.
+4. **Free to try, nothing to install.** It uses only Python's built-in tools. The offline demo mode runs the whole pipeline with zero accounts and zero keys before you ever spend a cent.
+5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
+6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
+7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
+8. **It verifies itself.** A 149-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
 
-<p align="center"><img src="docs/mission-flow.svg" alt="Mission flow diagram: you describe a task; the team plans it and builds a prototype; you approve it; the team builds the full work; tests, review, security, quality and real-user checks must all pass, and any failed check sends the work back to the build; you then type APPROVE to finish the mission, which ends with a written mission report — anything else blocks the run and nothing ships." width="640"></p>
+<p align="center"><img src="docs/mission-flow.svg" alt="Mission flow diagram: you describe a task; the team plans it and builds a prototype; you approve it; the team builds the full work; testers, reviewers, and a security check pass or bounce it; a final human gate ends in your typed APPROVE and a written mission report — anything else blocks the run and nothing ships." width="640"></p>
 
 </details>
 
-Prefer clicking through it? The
-[interactive mission-flow walkthrough](https://lembeschwifty.github.io/league-of-robots/#walkthrough)
-on the deep-dive site lets you follow the path yourself.
+Prefer clicking through it? The [interactive mission-flow walkthrough](https://lembeschwifty.github.io/league-of-robots/#walkthrough) on the deep-dive site lets you follow the path yourself. Node colors, always paired with labels: **blue = team work** · **amber = your decision** · **green = quality checks** · **teal = done** · **red = blocked**.
 
-Node colors, always paired with labels: **blue = team work** · **amber =
-your decision** · **green = quality checks** · **teal = done** · **red =
-blocked**. The diagram is a hand-drawn SVG (`docs/mission-flow.svg`) with
-full screen-reader support, computed-contrast colors and a transparent
-background, so it stays readable in GitHub light and dark themes.
+**If any check fails, the work goes back to be fixed, not forward to be shipped — and the release gate is always a person: you.**
 
-**If any check fails, the work goes back to be fixed, not forward to be
-shipped — and the release gate is always a person: you.**
+## Requirements
 
-Curious how the stages, gates and backends work in detail? The full
-deep dive — including a runnable demo mission — is on the
-[GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/).
+- Python 3.11 or newer (CI verifies 3.11, 3.12, 3.13; 3.10 works but is past end-of-life).
+- That's it. There is nothing to install and no account to create.
 
-## What a run looks like
+## Quick start (tested)
 
-Every run prints one friendly status line per stage, then stops at the final
-gate and waits for your typed sign-off — `APPROVE` finishes the mission,
-anything else blocks it, and a blocked release leaves nothing shipped.
-After your sign-off, the debrief stage writes the post-deployment record:
-what happened end to end, which issues were found and solved, the total
-cost to deploy, and recommendations.
-
-Two real runs — a happy path, and the same mission where a quality gate
-catches a failing test and bounces it back — are on the
-[GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#demo),
-reproduced step by step.
-
-## Trying it yourself
-
-You need Python 3.10 or newer (CI verifies 3.11/3.12/3.13; 3.10 is past
-end-of-life, so prefer 3.11+). That is the only requirement; there is
-nothing to install.
-
-Open a terminal in this folder:
+Open a terminal in this folder and run:
 
 ```bash
-# Watch a full run, no accounts or keys needed (offline demo mode)
+# Watch a full run, offline, no accounts or keys needed
 python -m league_harness.cli run examples/missions/example-mission.json
 
 # Use your own task: copy that file, change "description", run it again
 ```
 
-During the run, the program pauses at the final gate. Type `APPROVE` to
-finish, or anything else to stop. Also handy: `validate` checks a mission
-file before you run it, the `lite` profile runs a smaller bench for small
-jobs, and `--resume` continues a blocked run without repeating stages that
-already passed — details on [the site](https://lembeschwifty.github.io/league-of-robots/#pipeline).
+During the run, the program pauses at the final gate. Type `APPROVE` to finish, or anything else to stop.
 
-## The team and what each member does
+## Using it
+
+**Every run** prints one friendly status line per step, then stops at the final gate. After your sign-off, the debrief step writes the post-run record: what happened end to end, which issues were found and solved, the total cost, and recommendations.
+
+**Your own task:** copy `examples/missions/example-mission.json`, change `"description"`, and run it again. Run `validate` first to check the file before you run it.
+
+**Small jobs:** use the `lite` profile — a smaller team bench for small tasks.
+
+**A blocked run:** `--resume` continues it without repeating steps that already passed.
+
+**Connecting a real AI model (optional):** offline demo mode is the default. To have a real Mistral AI model do the thinking:
+
+```bash
+export MISTRAL_API_KEY=your-key-here        # from console.mistral.ai
+python -m league_harness.cli run examples/missions/example-mission.json --adapter mistral
+```
+
+The program deliberately spaces out its API calls and waits politely when the service asks it to slow down. Optional settings: `MISTRAL_MODEL` and `MISTRAL_BASE_URL`.
+
+**It works with many AI providers.** The same team runs on 11 backends — you switch with one flag (`--adapter <name>`) and never change your mission file. Full configuration for each is on the [GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#adapters):
+
+| Adapter flag | Provider | Environment variables (model is optional; each has a sensible default) | What you need |
+|---|---|---|---|
+| `mock` | Offline demo mode (default) | none | Nothing. No key, no account, no network. |
+| `mistral` | Mistral AI | `MISTRAL_API_KEY` (required) · `MISTRAL_MODEL` · `MISTRAL_BASE_URL` | A Mistral API key, from console.mistral.ai |
+| `anthropic` | Anthropic (Claude) | `ANTHROPIC_API_KEY` (required) · `ANTHROPIC_MODEL` · `ANTHROPIC_BASE_URL` | An Anthropic API key |
+| `google` | Google (Gemini) | `GEMINI_API_KEY` (required) · `GOOGLE_MODEL` · `GOOGLE_BASE_URL` | A Google Gemini API key |
+| `openai-compat` | Any OpenAI-compatible endpoint: OpenAI, vLLM, llama.cpp, LM Studio, OpenRouter | `OPENAI_BASE_URL` (required) · `OPENAI_API_KEY` (only for remote endpoints) · `OPENAI_MODEL` | The endpoint's base URL; its key if it needs one |
+| `ollama` | Ollama (free local models) | `OLLAMA_MODEL` (required) · `OLLAMA_URL` (defaults to `http://localhost:11434`) | Ollama running on your machine. No key, no cost. |
+| `openclaw` | An OpenClaw instance's local gateway | `OPENCLAW_URL` (defaults to `http://localhost:18789/v1`) · `OPENCLAW_TOKEN` (only if your gateway uses auth) | A running OpenClaw gateway, loopback-only |
+| `qwen` | Qwen (Alibaba) | `QWEN_API_KEY` (required) · `QWEN_MODEL` · `QWEN_BASE_URL` | A DashScope-compatible Qwen API key |
+| `deepseek` | DeepSeek | `DEEPSEEK_API_KEY` (required) · `DEEPSEEK_MODEL` · `DEEPSEEK_BASE_URL` | A DeepSeek API key |
+| `glm` | GLM (Z.ai / Zhipu) | `GLM_API_KEY` (required) · `GLM_MODEL` · `GLM_BASE_URL` | A GLM API key |
+| `kimi` | Kimi / Moonshot | `KIMI_API_KEY` (required) · `KIMI_MODEL` · `KIMI_BASE_URL` | A Moonshot API key |
+
+That includes free local models: with Ollama (or vLLM, llama.cpp, LM Studio), the whole team runs on your own machine at no cost, with no data leaving it.
+
+If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-sonnet-4-5`, `gemini-2.5-flash`, `qwen-max`, `deepseek-chat`, `glm-5.3-flash`, or `kimi-k3`. For Ollama you must tell it which local model you pulled (`OLLAMA_MODEL`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
+
+**The team:**
 
 | Role | Member | Their job |
 |---|---|---|
@@ -123,105 +112,60 @@ already passed — details on [the site](https://lembeschwifty.github.io/league-
 | `supervisor` | Bender | coordinates the whole run; convenes the debrief |
 | `owner` | You | the final gate: your typed APPROVE |
 
-Fry walks end-to-end journeys as a standard user and as edge-case users
-(first-timers, unusual input, empty states, interruptions), with a
-pass / pass-with-concerns / fail verdict per scenario. Tinny Tim verifies
-the code, Eddie the features; Fry that it works for humans.
+Fry walks end-to-end journeys as a standard user and as edge-case users (first-timers, unusual input, empty states, interruptions), with a pass / pass-with-concerns / fail verdict per scenario. Tinny Tim verifies the code, Eddie the features; Fry that it works for humans.
 
-## After each run: the paper trail
+**After each run:** every run writes a folder you can open and read — what every step said and did (including retries), the important choices with reasons, and where team members questioned each other's decisions. The last step of a completed run is the debrief, and it only runs after your sign-off: a blocked release has no debrief. What is in the folder, field by field, is on [the site's pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
 
-Every run writes a folder you can open and read: what every step said and
-did (including retries), the important choices with reasons
-(ADR-style), and where team members questioned each other's decisions. The
-last stage of a completed run is the debrief — and it only runs after your
-sign-off: a blocked release has no debrief. What is in the folder, field by
-field, is on
-[the site's pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
+## Honest limitations
 
-## Connecting real AI (optional)
+- The final gate is a person, so runs wait for you — that's the design, not a bug.
+- The program coordinates and checks; it does not deploy anything itself.
+- AI output quality depends on the model you connect; the offline demo mode uses mock responses and produces no real work product.
+- The harness is a local command-line tool: it has no web interface in this version.
 
-Offline demo mode is the default and needs nothing. To have a real Mistral AI
-model do the thinking instead:
+## Q&A / troubleshooting
 
-```bash
-export MISTRAL_API_KEY=your-key-here        # from console.mistral.ai
-python -m league_harness.cli run examples/missions/example-mission.json --adapter mistral
-```
+**It stopped at a gate and printed a question.** That's the human gate. Type `APPROVE` (capital letters) to finish, or anything else to block the run.
 
-The program deliberately spaces out its API calls and waits politely when the
-service asks it to slow down. Optional settings: `MISTRAL_MODEL` and
-`MISTRAL_BASE_URL`.
+**"mission spec invalid" (exit 2).** Run `validate` on your mission file; the error names the exact problem (missing `interfaces`, duplicate stage names, an unknown role).
 
-Ten more backends are one flag away — including free local models
-(`--adapter ollama`, or any OpenAI-compatible endpoint): full configuration
-for all 11 is on the [GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#adapters).
+**A run was blocked partway.** Re-run with `--resume`; steps that already passed are reused, not paid for again.
 
----
+**API calls felt slow.** The program paces calls on purpose (1 second minimum between calls) and backs off when the service asks. That's by design.
 
-# Technical reference
+**Want to see it fail on purpose?** The [demo runs on the site](https://lembeschwifty.github.io/league-of-robots/#demo) include one where a quality gate catches a failing test and bounces it back, step by step.
+
+# For developers
 
 Details for developers, below the plain-language part.
+
 ## Mission spec format
 
-A mission is a JSON file: `name`, `description`, the required
-`interfaces` (`ui` and/or `cli`), and either a `stages` list or a
-`profile` (never both); omit both for the default pipeline. Names are
-validated up front, duplicate stages and unknown roles are rejected, and
-every stage output is a strict JSON object. The full field list, a worked
-example, the validation rules and the default-settings table are on
-[the site's mission-spec section](https://lembeschwifty.github.io/league-of-robots/#spec).
+A mission is a JSON file: `name`, `description`, the required `interfaces` (`ui` and/or `cli`), and either a `stages` list or a `profile` (never both); omit both for the default pipeline. Names are validated up front, duplicate stages and unknown roles are rejected, and every stage output is a strict JSON object. Full field list, a worked example, validation rules and the default-settings table: [mission-spec section](https://lembeschwifty.github.io/league-of-robots/#spec).
 
 ## Customizing the team
 
-Two optional mission-spec keys shape the team itself (ADR-014). `"roles"`
-adds a specialist or re-prompts a built-in member, e.g.
-`"roles": {"data-scientist": {"prompt": "You profile data and state assumptions."}}`;
-the `owner` role is protected. `"extra_orders"` appends mission-specific
-standing orders on top of the shared base ones, never replacing them.
-Unknown roles fail at validation with a clean error, not mid-run. The full
-rules, a worked example and the safety boundaries are on
-[the site's customizing section](https://lembeschwifty.github.io/league-of-robots/#custom).
+Two optional mission-spec keys shape the team itself (ADR-014). `"roles"` adds a specialist or re-prompts a built-in member, e.g. `"roles": {"data-scientist": {"prompt": "You profile data and state assumptions."}}`; the `owner` role is protected. `"extra_orders"` appends mission-specific standing orders on top of the shared base ones, never replacing them. Unknown roles fail at validation with a clean error, not mid-run. Full rules, worked example and safety boundaries: [customizing section](https://lembeschwifty.github.io/league-of-robots/#custom).
 
 ## Gate types
 
-Four types: `always` (informational stages), `require_flag` (e.g.
-`tests_passed`), `require_verdict` (e.g. `GO`), and `human` (your
-typed `APPROVE`). A failed gate bounces findings back to the right stage
-up to `max_iterations`, then blocks; a failed gate with no bounce target
-blocks immediately. The full table, and the field-tested lesson on gate-flag
-wording, are on
-[the site's gates section](https://lembeschwifty.github.io/league-of-robots/#gates).
+Four types: `always` (informational stages), `require_flag` (e.g. `tests_passed`), `require_verdict` (e.g. `GO`), and `human` (your typed `APPROVE`). A failed gate bounces findings back to the right stage up to `max_iterations`, then blocks; a failed gate with no bounce target blocks immediately. Full table and the field-tested lesson on gate-flag wording: [gates section](https://lembeschwifty.github.io/league-of-robots/#gates).
 
-## Default pipeline (what runs when you omit `stages`)
+## Default pipeline
 
-Thirteen stages, architect through debrief, with your typed sign-off at the
-interface, prototype and final gates; review and security run concurrently as
-one audit round. The stage-by-stage table (roles, gates, bounce targets) and
-the ADR notes behind the shape are on
-[the site's pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
-
-## Going deeper
-
-The full technical deep dive lives on the GitHub Pages site:
-**<https://lembeschwifty.github.io/league-of-robots/>** — every adapter's
-configuration (all 11 backends, streaming, capability negotiation), the
-portable prompt packs, cost controls, the complete ADR record, all 149
-tests per suite, and two complete demo runs you can reproduce offline
-with zero keys: a happy-path build of a small CLI tool, and the same run
-where a quality gate catches a failing test and bounces it back. Each demo has a **Verbose output** pill, off by default, that reveals the complete per-stage records from the real run.
+Thirteen stages, architect through debrief, with your typed sign-off at the interface, prototype and final gates; review and security run concurrently as one audit round. Stage-by-stage table (roles, gates, bounce targets) and the ADR notes behind the shape: [pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
 
 ## Exit codes
 
-`0` mission complete, `1` mission blocked (a gate failed, the retry
-budget ran out, or sign-off was not given), `2` invalid mission spec. The
-full table is on
-[the site's exit-codes section](https://lembeschwifty.github.io/league-of-robots/#exits).
+`0` mission complete, `1` mission blocked (a gate failed, the retry budget ran out, or sign-off was not given), `2` invalid mission spec. Full table: [exit-codes section](https://lembeschwifty.github.io/league-of-robots/#exits).
 
-## Safety rules
+## Going deeper
 
-`--auto-approve` skips interactive sign-off and is for CI and testing only.
-Nothing is ever published, deployed, or released without the owner's explicit
-approval.
+The full technical deep dive lives on the GitHub Pages site: **<https://lembeschwifty.github.io/league-of-robots/>** — every adapter's configuration (all 11 backends, streaming, capability negotiation), the portable prompt packs, cost controls, the complete ADR record, all 149 tests per suite, and two complete demo runs you can reproduce offline with zero keys.
+
+## Security note
+
+`--auto-approve` skips interactive sign-off and is for CI and testing only. Nothing is ever published, deployed, or released without the owner's explicit approval. API keys are read from environment variables only and are never written to the repo or the paper trail.
 
 ## Repository map
 
@@ -236,9 +180,10 @@ approval.
 - `docs/session-log-2026-11-26.md` - the full record of the founding session
 - `tools/make_git_repo.py` - stdlib fallback that hand-builds a valid `.git` object store where the git binary is unavailable
 
+## License
+
+MIT license — see [LICENSE](LICENSE).
+
 ---
 
-*Documentation owner: Robot 1-X, League of Robots. Facts in this README
-are verified against the source (latest full verification 2026-11-29; the
-detailed record is in the deep-dive site and `docs/testing.md`).
-Feedback: open an issue in this repository.*
+*Documentation owner: Robot 1-X, League of Robots. Facts in this README are verified against the source (latest full verification 2026-11-29; the detailed record is in the deep-dive site and `docs/testing.md`). Feedback: open an issue in this repository.*

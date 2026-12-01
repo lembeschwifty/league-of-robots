@@ -1,3 +1,4 @@
+
 # Changelog
 
 All notable changes to the League of Robots agent harness are documented
@@ -11,6 +12,15 @@ versioning follows [Semantic Versioning](https://semver.org/).
 Dates are YYYY-MM-DD.
 
 ## [Unreleased]
+
+### Changed
+- **README rewritten in plain language** (wording only, facts unchanged):
+  now follows the League README standard section order (pitch → what it
+  does → requirements → tested quick start → usage → honest limitations →
+  Q&A → for developers → security note → license → footer), adds a plain
+  definition of quality gates, and lists all 11 backends with their exact
+  environment variables and default models (verified against
+  `league_harness/model_ports.py`).
 
 <!-- New entries go here. Move them under a version heading when a version
      ships, and summarize them in docs/architecture.md if they are a
