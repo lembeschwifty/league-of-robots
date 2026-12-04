@@ -27,6 +27,7 @@ Dates are YYYY-MM-DD.
      significant design decision (new ADR). -->
 
 ### Added
+- **AGENTS.md added at the repo root**: agent-contributor guidance summarizing the latest League universal settings (ten standing-orders blocks, owner's laws, universal professional rules, foundation mechanisms, harness-level config pointers) and the daily per-member research watch (all 20 members, staggered daily agents, focus areas, data-first week and standing rules for research agents). No code changed.
 - **Verbose output toggle on the site's demo runs**: a pill switch,
   off by default, on both demo sections; when enabled it shows the complete
   per-stage records (`stages.json`, verbatim) from the real mock-adapter
