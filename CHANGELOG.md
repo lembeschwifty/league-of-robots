@@ -25,6 +25,7 @@ Dates are YYYY-MM-DD.
 <!-- New entries go here. Move them under a version heading when a version
      ships, and summarize them in docs/architecture.md if they are a
      significant design decision (new ADR). -->
+- **Farnsworth watchdog repo vendored under `farnsworth/`**: a copy of the standalone Professor Farnsworth build-watchdog repo (`LICENSE`, `PROMPT.md`, `README.md`, `templates/`) merged into this repo at `farnsworth/`. The source repo is left unchanged.
 
 ### Added
 - **AGENTS.md added at the repo root**: agent-contributor guidance summarizing the latest League universal settings (ten standing-orders blocks, owner's laws, universal professional rules, foundation mechanisms, harness-level config pointers) and the daily per-member research watch (all 20 members, staggered daily agents, focus areas, data-first week and standing rules for research agents). No code changed.
