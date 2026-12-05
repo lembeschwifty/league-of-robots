@@ -75,25 +75,30 @@ python -m league_harness.cli run examples/missions/example-mission.json --adapte
 
 The program deliberately spaces out its API calls and waits politely when the service asks it to slow down. Optional settings: `MISTRAL_MODEL` and `MISTRAL_BASE_URL`.
 
-**It works with many AI providers.** The same team runs on 11 backends — you switch with one flag (`--adapter <name>`) and never change your mission file. Full configuration for each is on the [GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#adapters):
+**It works with many AI providers.** The same team runs on 16 backends — you switch with one flag (`--adapter <name>`) and never change your mission file. Full configuration for each is on the [GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#adapters):
 
 | Adapter flag | Provider | Environment variables (model is optional; each has a sensible default) | What you need |
 |---|---|---|---|
 | `mock` | Offline demo mode (default) | none | Nothing. No key, no account, no network. |
 | `mistral` | Mistral AI | `MISTRAL_API_KEY` (required) · `MISTRAL_MODEL` · `MISTRAL_BASE_URL` | A Mistral API key, from console.mistral.ai |
+| `mistral-agents` | Mistral Agents API (agents with tools/connectors — the surface of the official `mistralai` SDK's `client.agents.complete()`) | `MISTRAL_API_KEY` (required) · `MISTRAL_AGENT_ID` (required) · `MISTRAL_BASE_URL` | A Mistral API key plus an agent id, from console.mistral.ai |
 | `anthropic` | Anthropic (Claude) | `ANTHROPIC_API_KEY` (required) · `ANTHROPIC_MODEL` · `ANTHROPIC_BASE_URL` | An Anthropic API key |
 | `google` | Google (Gemini) | `GEMINI_API_KEY` (required) · `GOOGLE_MODEL` · `GOOGLE_BASE_URL` | A Google Gemini API key |
+| `huggingface` | Hugging Face Inference Providers (open-weight models — the endpoint `huggingface_hub`'s `InferenceClient` and smolagents use) | `HF_TOKEN` (required) · `HF_MODEL` · `HF_BASE_URL` | An HF token (free tier works); models are Hub ids like `Qwen/Qwen3-32B` |
 | `openai-compat` | Any OpenAI-compatible endpoint: OpenAI, vLLM, llama.cpp, LM Studio, OpenRouter | `OPENAI_BASE_URL` (required) · `OPENAI_API_KEY` (only for remote endpoints) · `OPENAI_MODEL` | The endpoint's base URL; its key if it needs one |
 | `ollama` | Ollama (free local models) | `OLLAMA_MODEL` (required) · `OLLAMA_URL` (defaults to `http://localhost:11434`) | Ollama running on your machine. No key, no cost. |
 | `openclaw` | An OpenClaw instance's local gateway | `OPENCLAW_URL` (defaults to `http://localhost:18789/v1`) · `OPENCLAW_TOKEN` (only if your gateway uses auth) | A running OpenClaw gateway, loopback-only |
+| `vllm` | vLLM local server (open-weight models) | `VLLM_MODEL` (required) · `VLLM_URL` (defaults to `http://localhost:8000/v1`) | `vllm serve <model>` running locally. No key, no cost. |
+| `llamacpp` | llama.cpp local server (open-weight models) | `LLAMACPP_MODEL` (required) · `LLAMACPP_URL` (defaults to `http://localhost:8080/v1`) | `llama-server` running locally. No key, no cost. |
+| `lmstudio` | LM Studio local server (open-weight models) | `LMSTUDIO_MODEL` (required) · `LMSTUDIO_URL` (defaults to `http://localhost:1234/v1`) | LM Studio serving a model locally. No key, no cost. |
 | `qwen` | Qwen (Alibaba) | `QWEN_API_KEY` (required) · `QWEN_MODEL` · `QWEN_BASE_URL` | A DashScope-compatible Qwen API key |
 | `deepseek` | DeepSeek | `DEEPSEEK_API_KEY` (required) · `DEEPSEEK_MODEL` · `DEEPSEEK_BASE_URL` | A DeepSeek API key |
 | `glm` | GLM (Z.ai / Zhipu) | `GLM_API_KEY` (required) · `GLM_MODEL` · `GLM_BASE_URL` | A GLM API key |
 | `kimi` | Kimi / Moonshot | `KIMI_API_KEY` (required) · `KIMI_MODEL` · `KIMI_BASE_URL` | A Moonshot API key |
 
-That includes free local models: with Ollama (or vLLM, llama.cpp, LM Studio), the whole team runs on your own machine at no cost, with no data leaving it.
+That includes free local models: with Ollama, vLLM, llama.cpp or LM Studio (all named adapters), the whole team runs on your own machine at no cost, with no data leaving it.
 
-If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-sonnet-4-5`, `gemini-2.5-flash`, `qwen-max`, `deepseek-chat`, `glm-5.3-flash`, or `kimi-k3`. For Ollama you must tell it which local model you pulled (`OLLAMA_MODEL`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
+If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-sonnet-4-5`, `gemini-2.5-flash`, `Qwen/Qwen3-32B` (Hugging Face), `qwen-max`, `deepseek-chat`, `glm-5.3-flash`, or `kimi-k3`. For Ollama, vLLM, llama.cpp and LM Studio you must tell it which local model is served (`OLLAMA_MODEL`, `VLLM_MODEL`, `LLAMACPP_MODEL`, `LMSTUDIO_MODEL`, or the mission's `model` field); for `mistral-agents` you must set the agent id (`MISTRAL_AGENT_ID`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
 
 **The team:**
 
@@ -179,7 +184,7 @@ Thirteen stages, architect through debrief, with your typed sign-off at the inte
 
 ## Going deeper
 
-The full technical deep dive lives on the GitHub Pages site: **<https://lembeschwifty.github.io/league-of-robots/>** — every adapter's configuration (all 11 backends, streaming, capability negotiation), the portable prompt packs, cost controls, the complete ADR record, all 149 tests per suite, and two complete demo runs you can reproduce offline with zero keys.
+The full technical deep dive lives on the GitHub Pages site: **<https://lembeschwifty.github.io/league-of-robots/>** — every adapter's configuration (all 16 backends, streaming, capability negotiation), the portable prompt packs, cost controls, the complete ADR record, all 155 tests per suite, and two complete demo runs you can reproduce offline with zero keys.
 
 ## Security note
 

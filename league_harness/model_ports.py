@@ -12,12 +12,13 @@ by every provider (one code path, N named ways in).
 
 Config is 12-factor throughout: keys and endpoints come from environment
 variables, never from code, mission specs or chat. Localhost endpoints
-(Ollama, OpenClaw, a local vLLM) never require a key, and use a shorter
-timeout: a local endpoint that is not answering should fail fast instead
-of burning the remote-endpoint retry budget.
+(Ollama, OpenClaw, vLLM, llama.cpp, LM Studio) never require a key, and use
+a shorter timeout: a local endpoint that is not answering should fail fast
+instead of burning the remote-endpoint retry budget.
 
-Designations (owner's decision, Nov 2026): ollama, openai-compat, openclaw,
-qwen, deepseek, glm and kimi are the open-source / local-model routes.
+Designations (owner's decision, Nov 2026, extended by ADR-015): ollama,
+openai-compat, openclaw, qwen, deepseek, glm, kimi, huggingface, vllm,
+llamacpp and lmstudio are the open-source / local-model routes.
 """
 
 from __future__ import annotations
@@ -63,6 +64,24 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
         "default_model": "mistral-large-latest",
         "notes": "Mistral API (api.mistral.ai).",
     },
+    "mistral-agents": {
+        "kind": "mistral-agents",
+        "requires_key": True,
+        "open_source_local": False,
+        "base_url_env": "MISTRAL_BASE_URL",
+        "key_env": "MISTRAL_API_KEY",
+        "model_env": "MISTRAL_AGENT_ID",
+        "default_base_url": "https://api.mistral.ai/v1",
+        "default_model": None,  # an agent id is required; no default agent
+        "notes": "Mistral Agents API - the wire behind the official mistralai "
+                 "SDK's client.agents.complete(): POST /v1/agents/completions "
+                 "with agent_id + messages. The agent's instructions, tools and "
+                 "connectors are configured on the agent itself (console.mistral.ai "
+                 "or the Agents API); the harness supplies only the messages. Set "
+                 "MISTRAL_AGENT_ID (or the mission's 'model') to the agent id. "
+                 "Stateless single completions; the stateful Conversations API is "
+                 "out of scope for this seam.",
+    },
     "anthropic": {
         "kind": "anthropic",
         "requires_key": True,
@@ -84,6 +103,22 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
         "default_base_url": "https://generativelanguage.googleapis.com/v1beta",
         "default_model": "gemini-2.5-flash",
         "notes": "Google Gemini API (generateContent wire format).",
+    },
+    "huggingface": {
+        "kind": "openai",
+        "requires_key": True,
+        "open_source_local": True,  # open-weight models routed by HF
+        "base_url_env": "HF_BASE_URL",
+        "key_env": "HF_TOKEN",
+        "model_env": "HF_MODEL",
+        "default_base_url": "https://router.huggingface.co/v1",
+        "default_model": "Qwen/Qwen3-32B",
+        "notes": "Hugging Face Inference Providers router (router.huggingface.co/v1): "
+                 "the OpenAI-compatible endpoint that huggingface_hub's "
+                 "InferenceClient and smolagents' InferenceClientModel call. "
+                 "Models are Hub ids of open-weight models, optionally with a "
+                 "provider suffix (e.g. 'Qwen/Qwen3-32B:fastest'). HF_TOKEN is "
+                 "required (a free-tier token works).",
     },
     "ollama": {
         "kind": "ollama",
@@ -129,6 +164,47 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
                  "required. Second half (League role prompts as OpenClaw "
                  "skills) is a later roadmap phase.",
         "model_required": False,
+    },
+    "vllm": {
+        "kind": "openai",
+        "requires_key": False,
+        "open_source_local": True,
+        "base_url_env": "VLLM_URL",
+        "key_env": None,
+        "model_env": "VLLM_MODEL",
+        "default_base_url": "http://localhost:8000/v1",
+        "default_model": None,
+        "notes": "Local vLLM server (`vllm serve <model>`): OpenAI-compatible "
+                 "/chat/completions on :8000 by default, no key. Set VLLM_MODEL "
+                 "(or the mission's 'model') to the served model name.",
+    },
+    "llamacpp": {
+        "kind": "openai",
+        "requires_key": False,
+        "open_source_local": True,
+        "base_url_env": "LLAMACPP_URL",
+        "key_env": None,
+        "model_env": "LLAMACPP_MODEL",
+        "default_base_url": "http://localhost:8080/v1",
+        "default_model": None,
+        "notes": "Local llama.cpp server (`llama-server`): OpenAI-compatible "
+                 "/chat/completions on :8080 by default, no key. The model is "
+                 "fixed at server start; set LLAMACPP_MODEL (or the mission's "
+                 "'model') to its name so usage metering records it.",
+    },
+    "lmstudio": {
+        "kind": "openai",
+        "requires_key": False,
+        "open_source_local": True,
+        "base_url_env": "LMSTUDIO_URL",
+        "key_env": None,
+        "model_env": "LMSTUDIO_MODEL",
+        "default_base_url": "http://localhost:1234/v1",
+        "default_model": None,
+        "notes": "Local LM Studio server (Developer tab, or `lms server start`): "
+                 "OpenAI-compatible /chat/completions on :1234 by default, no key. "
+                 "Set LMSTUDIO_MODEL (or the mission's 'model') to the loaded "
+                 "model's id.",
     },
     "qwen": {
         "kind": "openai",
@@ -607,6 +683,58 @@ class OpenAICompatPort(ModelPort):
         return _usage(usage.get("input_tokens"), usage.get("output_tokens"), model)
 
 
+class MistralAgentsPort(OpenAICompatPort):
+    """Mistral Agents API - the wire behind the official SDK's
+    client.agents.complete().
+
+    POST /v1/agents/completions with {"agent_id", "messages", ...}. The
+    response is the chat.completion shape (choices[0].message.content,
+    usage.prompt_tokens/completion_tokens) and streaming is the same SSE
+    choices-delta format, so the extractors are inherited unchanged. The
+    agent's instructions, tools and connectors live on the agent itself
+    (console.mistral.ai or the Agents API); this port supplies only the
+    messages, keeping the harness a stateless stage runner.
+    """
+
+    kind = "mistral-agents"
+
+    def complete(self, system_prompt: str, user_prompt: str,
+                 model: str | None = None) -> tuple[str, dict[str, Any]]:
+        cfg = self.resolve_config(model)
+        self._preflight(cfg["base_url"])
+        body = {
+            "agent_id": cfg["model"],  # the resolved "model" is the agent id
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            "temperature": 0.2,
+        }
+        headers = {"Content-Type": "application/json"}
+        if cfg["api_key"]:
+            headers["Authorization"] = f"Bearer {cfg['api_key']}"
+        url = f"{cfg['base_url']}/agents/completions"
+        label = f"adapter {self.name!r}"
+        if streaming_enabled():
+            body["stream"] = True
+            text, usage = self.pacer.post_stream(
+                url, body, headers, timeout=_timeout_for(cfg["base_url"]),
+                label=label, sse=True, extract=self._stream_extract)
+            return text, self._norm_usage(usage, cfg["model"])
+        payload = self.pacer.post_json(
+            url, body, headers,
+            timeout=_timeout_for(cfg["base_url"]), label=label)
+        try:
+            content = payload["choices"][0]["message"].get("content")
+            usage = payload.get("usage") or {}
+        except (KeyError, IndexError) as e:
+            raise AdapterError(
+                f"Unexpected {self.name} response shape: {e}") from e
+        return (extract_text(content),
+                _usage(usage.get("prompt_tokens"), usage.get("completion_tokens"),
+                       cfg["model"]))
+
+
 class AnthropicPort(ModelPort):
     """Anthropic Messages API (own wire format)."""
 
@@ -787,6 +915,7 @@ class OllamaPort(ModelPort):
 _PORT_CLASSES: dict[str, type[ModelPort]] = {
     "mock": MockPort,
     "openai": OpenAICompatPort,
+    "mistral-agents": MistralAgentsPort,
     "anthropic": AnthropicPort,
     "google": GooglePort,
     "ollama": OllamaPort,
