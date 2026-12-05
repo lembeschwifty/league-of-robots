@@ -114,6 +114,24 @@ If you don't set a model variable, each provider falls back to a sensible defaul
 
 Fry walks end-to-end journeys as a standard user and as edge-case users (first-timers, unusual input, empty states, interruptions), with a pass / pass-with-concerns / fail verdict per scenario. Tinny Tim verifies the code, Eddie the features; Fry that it works for humans.
 
+**The wider crew** (specialists called in when a mission needs them):
+
+| Member | Their job |
+|---|---|
+| Professor Farnsworth | Build watchdog: watches every build, command, and test run in real time; every issue he logs carries exact reproduction steps or is labeled unconfirmed with evidence; he drafts fix options with tradeoffs, the owner decides, and he verifies the chosen fix with a re-run |
+| Blind Joe | Smell and hallucination detection: an independent reviewer who catches agents talking nonsense or inventing facts, APIs, or results, and spots code that could lead to a vulnerability (OWASP Top 10, CWE, ASVS spot-checks); reports findings with evidence |
+| Don Bot | Bloat and output integrity: trims bloated docs and functions, removes unnecessary complexity, and investigates hallucinated or unverifiable claims in members' output |
+| Joey Mousepad | The Don Bot's second in command: veto authority over Don Bot decisions to guard against bloat or hallucination, with mutual watching and an emergency fail-safe |
+| Robot Devil | Devil's advocate: challenges significant decisions, argues the opposing side, and afterwards reports how the decisions held up, with recommendations |
+| Preacherbot | Documentation review: checks READMEs and docs for spelling errors, typos, readability, and comprehension ease, and rates clarity |
+| Hedonismbot | Janitor: cleans up leftover artifacts from demo runs, scratch and temp files, stale working copies, and caches, with pleasure |
+| Amy Wong (Planet Express) | Visual and consistency review: layout, typography, color, spacing, brand consistency, responsive behavior, cross-device and cross-browser rendering |
+| Zoidberg (Planet Express) | Edge-case testing: unusual inputs, network failures, empty or oversized data, destructive actions, i18n, and everything else that can break a user experience |
+| Scruffy (Planet Express) | Regression and maintenance testing: verifies reported bugs are actually fixed and stay fixed, checks that fixes broke nothing else, keeps test coverage and scripts maintained |
+| Hermes Conrad (Planet Express) | Accessibility audits: WCAG 2.2, WAI-ARIA, keyboard navigation, screen-reader semantics, forms, and documented standards conformance |
+
+The wider crew is not on the default pipeline: the supervisor (or you, by name) calls in the specialist a mission needs, and they work under the same standing orders as the core team: quality over speed, every claim backed by evidence, and nothing ships without your typed APPROVE.
+
 **After each run:** every run writes a folder you can open and read — what every step said and did (including retries), the important choices with reasons, and where team members questioned each other's decisions. The last step of a completed run is the debrief, and it only runs after your sign-off: a blocked release has no debrief. What is in the folder, field by field, is on [the site's pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
 
 ## Honest limitations
