@@ -78,7 +78,8 @@ class EnvFixture(unittest.TestCase):
 
     VARS = ["LEAGUE_STREAM", "LEAGUE_MAX_OUTPUT_CHARS",
             "OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL",
-            "OLLAMA_URL", "OLLAMA_MODEL", "OPENCLAW_URL", "OPENCLAW_TOKEN"]
+            "OLLAMA_URL", "OLLAMA_MODEL", "OPENCLAW_URL", "OPENCLAW_TOKEN",
+            "MISTRAL_BASE_URL", "MISTRAL_API_KEY", "MISTRAL_AGENT_ID"]
 
     def setUp(self):
         self.saved = {v: os.environ.pop(v, None) for v in self.VARS}
@@ -111,6 +112,33 @@ class TestStreamingOpenAICompat(EnvFixture):
         self.assertEqual(usage["model"], "test-model")
         body = StreamRecordingHandler.bodies[0]
         self.assertTrue(body.get("stream"), "streaming request must set stream:true")
+
+
+class TestStreamingMistralAgents(EnvFixture):
+    """The Agents API streams the same SSE choices-delta format as chat
+    completions (the SDK's stream_agents call), with agent_id in the body."""
+
+    def test_agents_completions_sse_stream(self):
+        stub = StreamStub([
+            {"choices": [{"delta": {"role": "assistant"}}]},
+            {"choices": [{"delta": {"content": "{\"summary\": \"ag streamed\"}"}}]},
+            {"choices": [{"delta": {}}],
+             "usage": {"prompt_tokens": 4, "completion_tokens": 6}},
+        ], sse=True)
+        self.addCleanup(stub.close)
+        os.environ["MISTRAL_BASE_URL"] = stub.url
+        os.environ["MISTRAL_API_KEY"] = "sk-test"
+        os.environ["MISTRAL_AGENT_ID"] = "ag-9"
+        port = build_port("mistral-agents")
+        text, usage = port.complete("sys", "user")
+        self.assertEqual(text, '{"summary": "ag streamed"}')
+        self.assertEqual(usage["input_tokens"], 4)
+        self.assertEqual(usage["output_tokens"], 6)
+        self.assertEqual(usage["model"], "ag-9")
+        body = StreamRecordingHandler.bodies[0]
+        self.assertEqual(body["agent_id"], "ag-9")
+        self.assertNotIn("model", body)
+        self.assertTrue(body.get("stream"))
 
 
 class TestStreamingOllama(EnvFixture):

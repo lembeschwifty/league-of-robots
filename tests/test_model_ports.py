@@ -71,10 +71,14 @@ class EnvFixture(unittest.TestCase):
     """Isolated env vars per test; auto-cleaned."""
 
     VARS = ["MISTRAL_API_KEY", "MISTRAL_BASE_URL", "MISTRAL_MODEL",
+            "MISTRAL_AGENT_ID",
             "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL",
             "GEMINI_API_KEY", "GOOGLE_BASE_URL", "GOOGLE_MODEL",
             "OLLAMA_URL", "OLLAMA_MODEL", "OPENAI_BASE_URL", "OPENAI_API_KEY",
             "OPENAI_MODEL", "OPENCLAW_URL", "OPENCLAW_TOKEN",
+            "HF_TOKEN", "HF_BASE_URL", "HF_MODEL",
+            "VLLM_URL", "VLLM_MODEL", "LLAMACPP_URL", "LLAMACPP_MODEL",
+            "LMSTUDIO_URL", "LMSTUDIO_MODEL",
             "QWEN_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL",
             "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL",
             "GLM_API_KEY", "GLM_BASE_URL", "GLM_MODEL",
@@ -103,19 +107,20 @@ def ok_json(summary="ok", verdict="GO"):
 
 
 class TestRegistry(EnvFixture):
-    def test_registry_has_the_eleven_named_adapters(self):
+    def test_registry_has_the_sixteen_named_adapters(self):
         self.assertEqual(sorted(ADAPTER_REGISTRY), sorted(
-            ["mock", "mistral", "anthropic", "google", "ollama",
-             "openai-compat", "openclaw", "qwen", "deepseek", "glm", "kimi"]))
+            ["mock", "mistral", "mistral-agents", "anthropic", "google",
+             "huggingface", "ollama", "openai-compat", "openclaw", "vllm",
+             "llamacpp", "lmstudio", "qwen", "deepseek", "glm", "kimi"]))
 
     def test_open_source_local_designations(self):
         self.assertEqual(OPEN_SOURCE_LOCAL_ADAPTERS, (
-            "deepseek", "glm", "kimi", "mock", "ollama",
-            "openai-compat", "openclaw", "qwen"))
+            "deepseek", "glm", "huggingface", "kimi", "llamacpp", "lmstudio",
+            "mock", "ollama", "openai-compat", "openclaw", "qwen", "vllm"))
 
     def test_list_adapters_dump_is_complete(self):
         rows = list_adapters()
-        self.assertEqual(len(rows), 11)
+        self.assertEqual(len(rows), 16)
         for row in rows:
             self.assertIn(row["adapter"], ADAPTER_REGISTRY)
             self.assertTrue(row["notes"])
@@ -133,6 +138,8 @@ class TestRegistry(EnvFixture):
                               ("glm", "GLM_API_KEY"),
                               ("kimi", "KIMI_API_KEY"),
                               ("mistral", "MISTRAL_API_KEY"),
+                              ("mistral-agents", "MISTRAL_API_KEY"),
+                              ("huggingface", "HF_TOKEN"),
                               ("anthropic", "ANTHROPIC_API_KEY")]:
             with self.assertRaises(AdapterError) as ctx:
                 build_adapter({"adapter": name})
@@ -152,17 +159,23 @@ class TestRegistry(EnvFixture):
 
     def test_build_adapter_routes_every_live_name_to_stage_adapter(self):
         os.environ["MISTRAL_API_KEY"] = "k"
+        os.environ["MISTRAL_AGENT_ID"] = "ag-123"
         os.environ["ANTHROPIC_API_KEY"] = "k"
         os.environ["GEMINI_API_KEY"] = "k"
+        os.environ["HF_TOKEN"] = "k"
         os.environ["OLLAMA_MODEL"] = "llama3.3"
         os.environ["OPENAI_BASE_URL"] = "http://localhost:8000/v1"
         os.environ["OPENAI_MODEL"] = "m"
+        os.environ["VLLM_MODEL"] = "qwen3-14b"
+        os.environ["LLAMACPP_MODEL"] = "qwen3-14b"
+        os.environ["LMSTUDIO_MODEL"] = "qwen3-14b"
         os.environ["QWEN_API_KEY"] = "k"
         os.environ["DEEPSEEK_API_KEY"] = "k"
         os.environ["GLM_API_KEY"] = "k"
         os.environ["KIMI_API_KEY"] = "k"
-        for name in ("mistral", "anthropic", "google", "ollama",
-                     "openai-compat", "openclaw", "qwen", "deepseek",
+        for name in ("mistral", "mistral-agents", "anthropic", "google",
+                     "huggingface", "ollama", "openai-compat", "openclaw",
+                     "vllm", "llamacpp", "lmstudio", "qwen", "deepseek",
                      "glm", "kimi"):
             # Building an adapter never dials the network (openclaw resolves
             # to its localhost default and constructs); only a run does.
@@ -329,6 +342,111 @@ class TestOllamaWire(EnvFixture):
             self.assertEqual(json.loads(text)["verdict"], "GO")
         finally:
             stub.close()
+
+
+class TestMistralAgentsWire(EnvFixture):
+    """The Mistral Agents API wire (what the official SDK's
+    client.agents.complete() calls): POST /v1/agents/completions."""
+
+    def test_agents_completions_request_shape_auth_and_usage(self):
+        stub = StubServer()
+        try:
+            RecordingHandler.responses = [{"status": 200, "body": {
+                "id": "agc-1", "object": "chat.completion",
+                "model": "mistral-medium-latest",
+                "choices": [{"index": 0, "finish_reason": "stop",
+                             "message": {"role": "assistant",
+                                         "content": ok_json()}}],
+                "usage": {"prompt_tokens": 13, "completion_tokens": 5,
+                          "total_tokens": 18}}}]
+            os.environ["MISTRAL_BASE_URL"] = stub.url
+            os.environ["MISTRAL_API_KEY"] = "sk-test"
+            port = build_port("mistral-agents")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=1)
+            text, usage = port.complete("sys", "user", "ag-123")
+            self.assertEqual(json.loads(text)["verdict"], "GO")
+            self.assertEqual(usage, {"input_tokens": 13, "output_tokens": 5,
+                                     "model": "ag-123"})
+            req = stub.last
+            self.assertEqual(req["path"], "/agents/completions")
+            self.assertEqual(req["headers"].get("authorization"),
+                             "Bearer sk-test")
+            self.assertEqual(req["body"]["agent_id"], "ag-123")
+            self.assertNotIn("model", req["body"])
+            self.assertEqual(req["body"]["messages"][0],
+                             {"role": "system", "content": "sys"})
+            self.assertEqual(req["body"]["messages"][1],
+                             {"role": "user", "content": "user"})
+            self.assertEqual(req["body"]["temperature"], 0.2)
+        finally:
+            stub.close()
+
+    def test_agent_id_is_required(self):
+        os.environ["MISTRAL_API_KEY"] = "k"
+        with self.assertRaises(AdapterError) as ctx:
+            build_adapter({"adapter": "mistral-agents"})
+        self.assertIn("MISTRAL_AGENT_ID", str(ctx.exception))
+        os.environ["MISTRAL_AGENT_ID"] = "ag-123"
+        self.assertIsInstance(build_adapter({"adapter": "mistral-agents"}),
+                              StageAdapter)
+
+
+class TestHuggingFacePreset(EnvFixture):
+    def test_router_defaults_and_hub_model_ids(self):
+        os.environ["HF_TOKEN"] = "hf-test"
+        port = build_port("huggingface")
+        cfg = port.resolve_config("Qwen/Qwen3-32B:fastest")
+        self.assertEqual(cfg["base_url"], "https://router.huggingface.co/v1")
+        self.assertEqual(cfg["api_key"], "hf-test")
+        self.assertEqual(cfg["model"], "Qwen/Qwen3-32B:fastest")
+        self.assertFalse(cfg["is_local"])
+        self.assertTrue(port.spec["open_source_local"])
+        self.assertEqual(port.resolve_config()["model"], "Qwen/Qwen3-32B")
+
+
+class TestLocalServingPresets(EnvFixture):
+    """vllm / llamacpp / lmstudio: named localhost presets over the
+    OpenAI-compatible wire, no key, fail-fast local preflight."""
+
+    PRESETS = (("vllm", "VLLM_URL", "VLLM_MODEL", "http://localhost:8000/v1"),
+               ("llamacpp", "LLAMACPP_URL", "LLAMACPP_MODEL",
+                "http://localhost:8080/v1"),
+               ("lmstudio", "LMSTUDIO_URL", "LMSTUDIO_MODEL",
+                "http://localhost:1234/v1"))
+
+    def test_defaults_are_loopback_and_keyless(self):
+        for name, url_env, model_env, default in self.PRESETS:
+            with self.subTest(adapter=name):
+                port = build_port(name)
+                self.assertEqual(port.spec["default_base_url"], default)
+                self.assertIsNone(port.spec["key_env"])
+                self.assertTrue(port.spec["open_source_local"])
+                cfg = port.resolve_config("local-model")
+                self.assertTrue(cfg["is_local"])
+                self.assertEqual(cfg["api_key"], "")
+
+    def test_named_presets_hit_chat_completions_without_key(self):
+        for name, url_env, model_env, _default in self.PRESETS:
+            with self.subTest(adapter=name):
+                stub = StubServer()
+                try:
+                    RecordingHandler.responses = [{"status": 200, "body": {
+                        "choices": [{"message": {"content": ok_json()}}],
+                        "usage": {"prompt_tokens": 3,
+                                  "completion_tokens": 2}}}]
+                    os.environ[url_env] = stub.url
+                    os.environ[model_env] = "local-model"
+                    port = build_port(name)
+                    port.pacer = type(port.pacer)(min_interval_seconds=0,
+                                                  max_retries=1)
+                    text, usage = port.complete("sys", "user")
+                    self.assertEqual(json.loads(text)["verdict"], "GO")
+                    self.assertEqual(stub.last["path"], "/chat/completions")
+                    self.assertEqual(stub.last["body"]["model"], "local-model")
+                    self.assertNotIn("authorization", stub.last["headers"])
+                    self.assertEqual(usage["model"], "local-model")
+                finally:
+                    stub.close()
 
 
 class TestStageAdapter(EnvFixture):

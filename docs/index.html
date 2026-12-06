@@ -174,7 +174,7 @@
 </script>
 
 <h2 id="spec">Mission spec format</h2>
-<p>A mission is a JSON file: <code>name</code>, <code>description</code>, and the required <code>interfaces</code> (a list of <code>ui</code> and/or <code>cli</code>: what this build targets — the interface sign-off gate presents it), plus optional <code>max_iterations</code> (default 3), <code>adapter</code> (any of the 11 registered names — see <a href="#adapters">adapters</a>), <code>simulate_failures</code> (mock adapter testing), <code>profile</code> (<code>full</code>, the default, or <code>lite</code>), and either <code>stages</code> or a <code>profile</code> (never both). Omit both to use the default pipeline below.</p>
+<p>A mission is a JSON file: <code>name</code>, <code>description</code>, and the required <code>interfaces</code> (a list of <code>ui</code> and/or <code>cli</code>: what this build targets — the interface sign-off gate presents it), plus optional <code>max_iterations</code> (default 3), <code>adapter</code> (any of the 16 registered names — see <a href="#adapters">adapters</a>), <code>simulate_failures</code> (mock adapter testing), <code>profile</code> (<code>full</code>, the default, or <code>lite</code>), and either <code>stages</code> or a <code>profile</code> (never both). Omit both to use the default pipeline below.</p>
 <pre><code>{
   "name": "my-mission",
   "description": "Build the thing.",
@@ -1016,18 +1016,23 @@ test, attempt 2:  verdict=GO     findings=[]
 <p>A failed gate with a <code>bounce_to</code> routes the findings back to that stage as feedback, up to <code>max_iterations</code>, then blocks. A failed gate without <code>bounce_to</code> blocks immediately.</p>
 <div class="card"><strong>Field-tested lesson:</strong> define what gate flags mean in the stage task text (e.g. <em>"set tests_passed=true only when all tests are written AND passing"</em>). Real models read flags literally; ambiguous definitions cause legitimate blocks.</div>
 
-<h2 id="adapters">The 11 adapters</h2>
+<h2 id="adapters">The 16 adapters</h2>
 <p>Two layers (ADR-010): a transport seam (<code>league_harness/model_ports.py</code>, one <code>ModelPort</code> per wire-format family) and a shared <code>StageAdapter</code> that builds the stage prompt, enforces the strict JSON output contract and meters usage for every backend. Config is environment variables only — never paste keys into mission specs or chat. Localhost endpoints never require a key, every live adapter validates its env config when the run starts (fail fast with a clear message), all ports share the same pacing (1s minimum interval) and exponential backoff on 429/5xx, and all meter token usage. Reasoning-model thinking blocks are normalized away so gates judge the answer, not the scratchpad.</p>
 
 <details><summary>Every adapter and its configuration</summary><div>
 <ul>
   <li><code>mock</code> (default): deterministic, offline, zero keys; <code>simulate_failures</code> injects gate failures to test routing. Suitable for CI.</li>
   <li><code>mistral</code>: calls api.mistral.ai. Config: <code>MISTRAL_API_KEY</code> (required), <code>MISTRAL_MODEL</code> (default <code>mistral-large-latest</code>), <code>MISTRAL_BASE_URL</code>.</li>
+  <li><code>mistral-agents</code>: the Mistral Agents API (ADR-015) — the wire behind the official <code>mistralai</code> SDK's <code>client.agents.complete()</code>: <code>POST /v1/agents/completions</code> with <code>agent_id</code> + messages. The agent's instructions, tools and connectors live on the agent (console.mistral.ai or the Agents API). Config: <code>MISTRAL_API_KEY</code> (required), <code>MISTRAL_AGENT_ID</code> (required), <code>MISTRAL_BASE_URL</code>.</li>
   <li><code>anthropic</code>: Anthropic Messages API. Config: <code>ANTHROPIC_API_KEY</code>, <code>ANTHROPIC_MODEL</code> (default <code>claude-sonnet-4-5</code>), <code>ANTHROPIC_BASE_URL</code>.</li>
   <li><code>google</code>: Gemini generateContent. Config: <code>GEMINI_API_KEY</code>, <code>GOOGLE_MODEL</code> (default <code>gemini-2.5-flash</code>), <code>GOOGLE_BASE_URL</code>.</li>
+  <li><code>huggingface</code> (<em>open-source model</em>): Hugging Face Inference Providers router (<code>router.huggingface.co/v1</code>, ADR-015) — the endpoint <code>huggingface_hub</code>'s <code>InferenceClient</code> and smolagents' <code>InferenceClientModel</code> call. Models are Hub ids, optionally with a provider suffix. Config: <code>HF_TOKEN</code> (required, free tier works), <code>HF_MODEL</code> (default <code>Qwen/Qwen3-32B</code>), <code>HF_BASE_URL</code>.</li>
   <li><code>ollama</code> (<em>open-source / local</em>): Ollama's native <code>/api/chat</code>, localhost by default, no key. Config: <code>OLLAMA_URL</code>, <code>OLLAMA_MODEL</code>.</li>
   <li><code>openai-compat</code> (<em>open-source / local</em>): any OpenAI-compatible endpoint — vLLM, llama.cpp, LM Studio, OpenRouter. Config: <code>OPENAI_BASE_URL</code> (required), <code>OPENAI_MODEL</code>, <code>OPENAI_API_KEY</code> (only when remote).</li>
   <li><code>openclaw</code> (<em>open-source / local</em>): an OpenClaw Gateway's OpenAI-compatible chat/completions endpoint. Enable <code>gateway.http.endpoints.chatCompletions</code> in your OpenClaw config; keep it loopback-only. No model needed — the gateway routes to your configured agent. Config: <code>OPENCLAW_URL</code>, <code>OPENCLAW_TOKEN</code> (when gateway auth is on).</li>
+  <li><code>vllm</code> (<em>open-source / local</em>): local vLLM server (<code>vllm serve &lt;model&gt;</code>), OpenAI-compatible, :8000 by default, no key (ADR-015). Config: <code>VLLM_URL</code>, <code>VLLM_MODEL</code> (required).</li>
+  <li><code>llamacpp</code> (<em>open-source / local</em>): local llama.cpp server (<code>llama-server</code>), OpenAI-compatible, :8080 by default, no key (ADR-015). Config: <code>LLAMACPP_URL</code>, <code>LLAMACPP_MODEL</code> (required).</li>
+  <li><code>lmstudio</code> (<em>open-source / local</em>): local LM Studio server, OpenAI-compatible, :1234 by default, no key (ADR-015). Config: <code>LMSTUDIO_URL</code>, <code>LMSTUDIO_MODEL</code> (required).</li>
   <li><code>qwen</code> (<em>open-source model</em>): Qwen via DashScope's OpenAI-compatible endpoint. Config: <code>QWEN_API_KEY</code>, <code>QWEN_MODEL</code> (default <code>qwen-max</code>).</li>
   <li><code>deepseek</code> (<em>open-source model</em>): DeepSeek's OpenAI-compatible API. Config: <code>DEEPSEEK_API_KEY</code>, <code>DEEPSEEK_MODEL</code> (default <code>deepseek-chat</code>).</li>
   <li><code>glm</code> (<em>open-source model</em>): GLM (Z.ai / Zhipu). Config: <code>GLM_API_KEY</code>, <code>GLM_MODEL</code> (default <code>glm-5.3-flash</code>).</li>
@@ -1081,7 +1086,7 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 </ul>
 
 <h2 id="adrs">Decision record (ADRs)</h2>
-<details><summary>ADR-001 through ADR-013</summary><div>
+<details><summary>ADR-001 through ADR-015</summary><div>
 <table>
 <tr><th>ADR</th><th>Decision</th></tr>
 <tr><td>ADR-001</td><td>Gates are declarative in the mission spec; stages are pluggable, the orchestrator never changes per mission</td></tr>
@@ -1093,26 +1098,28 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td>ADR-007</td><td>The default pipeline gains a UAT gate (Fry) between QA and release prep, and an always-pass debrief stage after the human gate</td></tr>
 <tr><td>ADR-008</td><td>Cost controls: metered token usage per stage and a summed <code>cost</code> block; a <code>lite</code> profile; per-stage <code>model</code> tiering; trimmed stage context under a <code>context_budget</code>; <code>--resume</code> from the last passed gate</td></tr>
 <tr><td>ADR-009</td><td>Prototype-first gates: a required <code>interfaces</code> field, plus <code>interface-signoff</code> and <code>prototype-review</code> owner gates around a <code>prototype</code> stage before the implementer, in both profiles</td></tr>
-<tr><td>ADR-010</td><td>ModelPort seam: one transport interface with 11 named adapters (cross-platform Phase 1)</td></tr>
+<tr><td>ADR-010</td><td>ModelPort seam: one transport interface with named adapters (cross-platform Phase 1; 16 since ADR-015)</td></tr>
 <tr><td>ADR-011</td><td>Memory and latency: curated context, streaming transports, parallel audit group</td></tr>
 <tr><td>ADR-012</td><td>Capability negotiation before the first stage, with explicit degraded modes (JSON bounce-back, context chunking)</td></tr>
 <tr><td>ADR-013</td><td>Diff-gated prompt export: portable role packs with runtime-config de-personalization (cross-platform Phase 3)</td></tr>
+<tr><td>ADR-014</td><td>Mission-level team customization: custom roles and extra standing orders, merged additively over the built-ins</td></tr>
+<tr><td>ADR-015</td><td>SDK-surface adapters: Mistral Agents API port, Hugging Face Inference Providers router, named vLLM/llama.cpp/LM Studio presets — 16 adapters, still zero dependencies</td></tr>
 </table>
 <p>Full context, options and consequences in <a href="https://github.com/lembeschwifty/league-of-robots/blob/main/docs/architecture.md">docs/architecture.md</a>.</p>
 </div></details>
 
 <h2 id="tests">Test suites</h2>
-<p><code>python -m unittest discover -s tests</code> runs 149 tests across 11 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
-<details><summary>All 11 suites, 149 tests</summary><div>
+<p><code>python -m unittest discover -s tests</code> runs 155 tests across 11 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
+<details><summary>All 11 suites, 155 tests</summary><div>
 <table>
 <tr><th>File</th><th>Tests</th><th>What it verifies</th></tr>
 <tr><td><code>test_gates.py</code></td><td>8</td><td>each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent <code>bounce_to</code>) are rejected</td></tr>
 <tr><td><code>test_pipeline.py</code></td><td>16</td><td>clean runs complete; state files are written; gate failures bounce back and recover; persistent failures block at <code>max_iterations</code>; human gate blocks without sign-off and passes with it; mission specs are validated (duplicate stages, path traversal in names); <code>--adapter</code> never writes files next to the spec; the default pipeline shape (UAT between QA and release prep, human gate before the debrief, debrief last); the UAT gate bounces to the implementer and recovers; Fry's role is registered; the debrief only runs after sign-off and is recorded; the default pipeline ends with the generic <code>owner</code> role at the human gate</td></tr>
 <tr><td><code>test_cli_eof.py</code></td><td>1</td><td>regression: closed stdin at the human gate blocks with exit code 1 and a clear message, no traceback (found in a live run)</td></tr>
 <tr><td><code>test_cost_controls.py</code></td><td>16</td><td>metering: every stage output carries <code>usage</code> and <code>stages.json</code> ends with a summed <code>cost</code> block; profiles: <code>lite</code> resolves and runs, unknown profiles and <code>stages</code>+<code>profile</code> together are rejected; context trimming: recent output verbatim, older stages summarized under the budget, tight budgets drop older stages; resume: passed stages are reused and don't count as new calls, fresh dirs start from scratch, the human gate always re-asks; model tiering: stage and mission <code>model</code> reach the adapter</td></tr>
-<tr><td><code>test_model_ports.py</code></td><td>22</td><td>the 11-adapter registry, open-source/local designations, fail-fast config validation, every wire format's request shape/auth/usage against a local stub server, retry-on-429, content normalization, lenient JSON parsing, CLI adapter routing</td></tr>
+<tr><td><code>test_model_ports.py</code></td><td>27</td><td>the 16-adapter registry, the Mistral Agents API and local-preset wires (incl. agent-id requirement), open-source/local designations, fail-fast config validation, every wire format's request shape/auth/usage against a local stub server, retry-on-429, content normalization, lenient JSON parsing, CLI adapter routing</td></tr>
 <tr><td><code>test_prototype_gates.py</code></td><td>13</td><td>the interface-signoff and prototype-review gates: required <code>interfaces</code> field, rejection of bad specs, gate order, prompt <code>{interfaces}</code> filling</td></tr>
-<tr><td><code>test_memory_speed.py</code></td><td>15</td><td>streaming (SSE and NDJSON) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental <code>stages.jsonl</code> with resume fallback</td></tr>
+<tr><td><code>test_memory_speed.py</code></td><td>16</td><td>streaming (SSE and NDJSON, incl. the agents endpoint) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental <code>stages.jsonl</code> with resume fallback</td></tr>
 <tr><td><code>test_check_shipping_rules.py</code></td><td>10</td><td>the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip</td></tr>
 <tr><td><code>test_capabilities.py</code></td><td>12</td><td>capability negotiation (ADR-012): the negotiated record, the <code>LEAGUE_CONTEXT_CHARS</code> budget override and minimum, the JSON bounce-back retry before a <code>degraded</code> mark, and explicit context degradation</td></tr>
 <tr><td><code>test_prompt_export.py</code></td><td>19</td><td>the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, <code>--write</code> touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand</td></tr>
