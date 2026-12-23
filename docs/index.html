@@ -193,7 +193,7 @@
 <h3>Default settings when the mission spec does not say otherwise</h3>
 <table>
 <tr><th>Setting</th><th>Default</th><th>Notes</th></tr>
-<tr><td><code>max_iterations</code></td><td>3</td><td>retry budget per stage before the mission blocks</td></tr>
+<tr><td><code>max_iterations</code></td><td>3</td><td>how many times one gate may fail in a run before the mission blocks</td></tr>
 <tr><td><code>adapter</code></td><td><code>mock</code></td><td>offline, deterministic; or any live backend (see <a href="#adapters">adapters</a>)</td></tr>
 <tr><td><code>profile</code></td><td><code>full</code></td><td><code>lite</code> for small missions (10 stages)</td></tr>
 <tr><td><code>context_budget</code></td><td>4000 chars</td><td>context given to a stage: recent output verbatim, older stages as summaries</td></tr>
@@ -1013,7 +1013,7 @@ test, attempt 2:  verdict=GO     findings=[]
 <tr><td><code>require_verdict</code></td><td>the output verdict matches (e.g. <code>GO</code>)</td><td>review, security, QA, UAT</td></tr>
 <tr><td><code>human</code></td><td>the owner types APPROVE at the prompt</td><td>the final release gate</td></tr>
 </table>
-<p>A failed gate with a <code>bounce_to</code> routes the findings back to that stage as feedback, up to <code>max_iterations</code>, then blocks. A failed gate without <code>bounce_to</code> blocks immediately.</p>
+<p>A failed gate with a <code>bounce_to</code> routes the findings back to that stage as feedback and re-runs every step in between, up to <code>max_iterations</code>, then blocks. A failed gate without <code>bounce_to</code> blocks immediately.</p>
 <div class="card"><strong>Field-tested lesson:</strong> define what gate flags mean in the stage task text (e.g. <em>"set tests_passed=true only when all tests are written AND passing"</em>). Real models read flags literally; ambiguous definitions cause legitimate blocks.</div>
 
 <h2 id="adapters">The 16 adapters</h2>
@@ -1104,13 +1104,14 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td>ADR-013</td><td>Diff-gated prompt export: portable role packs with runtime-config de-personalization (cross-platform Phase 3)</td></tr>
 <tr><td>ADR-014</td><td>Mission-level team customization: custom roles and extra standing orders, merged additively over the built-ins</td></tr>
 <tr><td>ADR-015</td><td>SDK-surface adapters: Mistral Agents API port, Hugging Face Inference Providers router, named vLLM/llama.cpp/LM Studio presets — 16 adapters, still zero dependencies</td></tr>
+<tr><td>ADR-016</td><td>Full handoffs between roles, every step between a fix and its check re-run, and full prompt packs at runtime</td></tr>
 </table>
 <p>Full context, options and consequences in <a href="https://github.com/lembeschwifty/league-of-robots/blob/main/docs/architecture.md">docs/architecture.md</a>.</p>
 </div></details>
 
 <h2 id="tests">Test suites</h2>
-<p><code>python -m unittest discover -s tests</code> runs 155 tests across 11 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
-<details><summary>All 11 suites, 155 tests</summary><div>
+<p><code>python -m unittest discover -s tests</code> runs 180 tests across 12 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
+<details><summary>All 12 suites, 180 tests</summary><div>
 <table>
 <tr><th>File</th><th>Tests</th><th>What it verifies</th></tr>
 <tr><td><code>test_gates.py</code></td><td>8</td><td>each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent <code>bounce_to</code>) are rejected</td></tr>
@@ -1121,6 +1122,7 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td><code>test_prototype_gates.py</code></td><td>13</td><td>the interface-signoff and prototype-review gates: required <code>interfaces</code> field, rejection of bad specs, gate order, prompt <code>{interfaces}</code> filling</td></tr>
 <tr><td><code>test_memory_speed.py</code></td><td>16</td><td>streaming (SSE and NDJSON, incl. the agents endpoint) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental <code>stages.jsonl</code> with resume fallback</td></tr>
 <tr><td><code>test_check_shipping_rules.py</code></td><td>10</td><td>the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip</td></tr>
+<tr><td><code>test_handoffs.py</code></td><td>25</td><td>handoffs and prompts (ADR-016): roles see the full design and build, fixes are re-checked, full prompt packs load</td></tr>
 <tr><td><code>test_capabilities.py</code></td><td>12</td><td>capability negotiation (ADR-012): the negotiated record, the <code>LEAGUE_CONTEXT_CHARS</code> budget override and minimum, the JSON bounce-back retry before a <code>degraded</code> mark, and explicit context degradation</td></tr>
 <tr><td><code>test_prompt_export.py</code></td><td>19</td><td>the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, <code>--write</code> touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand</td></tr>
 <tr><td><code>test_customization.py</code></td><td>17</td><td>mission-level customization (ADR-014): custom roles and extra orders validate and apply; the owner role is protected; bad keys, empty prompts and empty orders are rejected; an end-to-end run with a custom role and extra orders reaches the adapter with the base orders still embedded</td></tr>

@@ -79,6 +79,18 @@ Or assign packs per role in a mission spec and run them through the harness
 pipeline with any of the registered model adapters (see the README
 **Adapters** section).
 
+## How missions use the packs
+
+Built-in roles load their pack from `prompts/` on every run (ADR-016). The
+harness sends the persona, role contract and professional standards, and adds
+its own copy of the standing orders. Set `"prompts": "short"` in a mission
+spec for the one-paragraph prompts in `league_harness/agents.py`. A role
+re-prompted under the mission's `"roles"` key uses that prompt instead. Each
+entry in the run's `stages.jsonl` records which prompt was used.
+
+Members without a built-in role (for example Blind Joe or the Don Bot) are
+not loaded automatically.
+
 ## Regenerating the shipped packs
 
 The committed `prompts/` directory is an export snapshot. After editing any

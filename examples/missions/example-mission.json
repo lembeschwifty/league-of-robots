@@ -7,7 +7,7 @@
     {"name": "architect", "role": "architect", "task": "Clarify the goal, pick a stack, produce the design and acceptance criteria."},
     {"name": "interface-signoff", "role": "owner", "task": "Confirm the mission's declared target interfaces; nothing is built before this sign-off.",
      "gate": {"type": "human", "prompt": "Mission targets: {interfaces}. Sign off on these interfaces (UI / CLI / both) before any code is generated?"}},
-    {"name": "prototype", "role": "implementer", "task": "Deliver a prototype of this mission for the owner's initial review BEFORE the full build: for each declared interface, produce the appropriate prototype (UI: wireframe or mockup; CLI: mock dry-run or simulated behavior). A prototype, not production code."},
+    {"name": "prototype", "role": "implementer", "task": "Deliver a prototype of this mission for the owner's initial review BEFORE the full build: for each declared interface, produce the appropriate prototype (UI: wireframe or mockup; CLI: mock dry-run or simulated behavior). A prototype, not production code.", "replay": false},
     {"name": "prototype-review", "role": "owner", "task": "Review the delivered prototype for initial approval; the full build proceeds only on your GO.",
      "gate": {"type": "human", "prompt": "The prototype ({interfaces}) is ready for initial review. Approve to proceed to the full build?"}},
     {"name": "implementer", "role": "implementer", "task": "Implement the design exactly as approved; flag deviations."},

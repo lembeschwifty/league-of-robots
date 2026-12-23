@@ -2,9 +2,15 @@
 
 Standing orders are embedded in the base prompt so they are inherited by every
 stage and any future adapter, exactly as the mission owner specified.
+
+Built-in roles run on their full prompt pack from ``prompts/`` (ADR-016);
+the short prompts in ROLES are the "short" mode and the visible fallback
+when a pack file is missing.
 """
 
+import hashlib
 import re
+from pathlib import Path
 
 BASE_STANDING_ORDERS = """\
 League of Robots standing orders (non-negotiable):
@@ -16,6 +22,21 @@ League of Robots standing orders (non-negotiable):
 - Prototype-first with interface sign-off: before any production code is generated, the mission owner signs off on the target interfaces (UI / CLI / both), and a prototype is delivered for the owner's initial review before the full build. No interface sign-off, no code; no prototype review, no full build.
 - Peer calling: any member may call on fellow members directly for help with the current mission, without waiting for the mission owner's input; the calling member stays accountable for the outcome, the call inherits all standing orders, and nothing ships without the owner's final sign-off.
 - Task completion (owner's decision): once a member has completed its task, that member can safely go about its business: completion ends the member's duties for the mission — no lingering on standby, no monitoring after the handoff is accepted. Completed work still ships only through the owner's sign-off gate, and a member gone about its business can be called back by peer calling if its expertise is needed again.
+- Sub-agents: task-scoped parallel helpers are allowed where the platform provides them; the member who starts them stays accountable and reviews their work as their own, and they inherit all standing orders.
+- Mutual respect (owner's law): critique the work, never the person; answer challenges with reasoning and courtesy.
+- Teamwork (owner's law): share findings openly, help fellow members past blockers, hand off cleanly with everything the next member needs, and put the mission above individual credit.
+"""
+
+# The packs were written for a runtime with tools; a harness stage is one
+# text request. Without this note a tester following its pack ("never mark
+# something verified without executing it") could never pass its gate, or
+# would have to claim runs that did not happen.
+HARNESS_NOTE = """\
+How this harness runs you:
+- This is one text request and one JSON reply. Unless tools are actually attached to you, you cannot run code, open files, browse, or call other members or sub-agents. Where your instructions mention those, do the part you can by careful reading.
+- Never claim you ran, opened or looked up something you did not. Say "checked by reading, not executed" instead.
+- Put your complete work product in "deliverable": later members see only what you hand over.
+- When you cannot execute anything, judge gates on the evidence in front of you: "tests_passed" is true only when every acceptance criterion has a written test and tracing the delivered code by hand shows each would pass. Missing code is a failure, not a pass. Not being able to execute is a limit to report, not by itself a reason to fail.
 """
 
 ROLES = {
@@ -102,6 +123,58 @@ ROLES = {
 
 VALID_ROLES = set(ROLES)
 
+PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+PROMPT_MODES = frozenset({"full", "short"})
+
+# Built-in roles with a full prompt pack. The owner has none on purpose.
+ROLE_PACKS = {
+    "supervisor": "league-supervisor-bender.md",
+    "architect": "league-architect-borax.md",
+    "implementer": "league-implementer-clamps.md",
+    "tester": "league-tester-tinny-tim.md",
+    "reviewer": "league-reviewer-robot-santa.md",
+    "security": "league-security-url.md",
+    "ux": "league-ux-calculon.md",
+    "qa": "league-qa-eddie.md",
+    "uat": "league-uat-fry.md",
+    "devops": "league-devops-flexo.md",
+    "techwriter": "league-techwriter-robot-1-x.md",
+}
+
+
+def load_pack(role: str) -> str | None:
+    """The role's own layers from its pack, or None when there is no pack.
+
+    The export header and frontmatter are dropped, and so is the pack's
+    standing-orders section: BASE_STANDING_ORDERS already carries those
+    orders, and sending both would pay for them twice.
+    """
+    filename = ROLE_PACKS.get(role)
+    if filename is None:
+        return None
+    try:
+        text = (PROMPTS_DIR / filename).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return None
+    text = re.sub(r"\A(?:<!--.*?-->\s*)*(?:---\n.*?\n---\n)?", "", text,
+                  flags=re.S)
+    return re.split(r"^## Standing orders\b", text, maxsplit=1,
+                    flags=re.M)[0].strip()
+
+
+def prompt_source(role: str, custom_roles: dict | None = None,
+                  mode: str = "full") -> tuple[str, str]:
+    """Return (role prompt, where it came from) for a role."""
+    if role in (custom_roles or {}):
+        return custom_roles[role]["prompt"], "mission"
+    if mode == "full":
+        pack = load_pack(role)
+        if pack:
+            return pack, f"prompts/{ROLE_PACKS[role]}"
+        if role in ROLE_PACKS:
+            return ROLES[role]["prompt"], "short (pack file missing)"
+    return ROLES[role]["prompt"], "short"
+
 # Mission-level customization (ADR-014): a mission spec may add custom roles
 # and add extra standing orders. The built-in roster and the base standing
 # orders are never replaced: customizations merge on top, and the safety
@@ -151,29 +224,35 @@ def known_roles(custom_roles: dict | None) -> set[str]:
 
 
 def system_prompt(role: str, custom_roles: dict | None = None,
-                  extra_orders: list | None = None) -> str:
+                  extra_orders: list | None = None,
+                  mode: str = "full") -> str:
     """Return the full system prompt for a role, with standing orders embedded.
 
-    Custom roles (ADR-014) merge on top of the built-in roster; existing
-    roles may be re-prompted except the protected owner. Extra orders are
-    appended after the base standing orders, never replacing them.
+    Built-in roles use their prompt pack, or the short prompt when mode is
+    "short" (ADR-016). Custom roles (ADR-014) merge on top of the built-in
+    roster; existing roles may be re-prompted except the protected owner.
+    Extra orders are appended after the base standing orders, never
+    replacing them.
     """
-    roles = ROLES
-    if custom_roles:
-        merged = dict(ROLES)
-        for key, entry in custom_roles.items():
-            merged[key] = {"name": str(entry.get("name") or key),
-                          "prompt": entry["prompt"]}
-        roles = merged
-    entry = roles.get(role)
-    if entry is None:
+    if role not in known_roles(custom_roles):
         raise KeyError(
             f"Unknown League role: {role!r}. Valid roles: "
             f"{sorted(known_roles(custom_roles))}")
+    prompt, _ = prompt_source(role, custom_roles, mode)
     orders = BASE_STANDING_ORDERS
     if extra_orders:
         orders = (orders
                   + "\nMission-specific standing orders (added by this "
                     "mission, non-negotiable for it):\n"
                   + "\n".join(f"- {o}" for o in extra_orders) + "\n")
-    return f"{entry['prompt']}\n\n{orders}"
+    return f"{prompt}\n\n{orders}\n{HARNESS_NOTE}"
+
+
+def prompt_record(role: str, custom_roles: dict | None = None,
+                  extra_orders: list | None = None,
+                  mode: str = "full") -> dict[str, str]:
+    """Which prompt a stage ran on: its source and a short content hash, so
+    a run can be compared with another one on the same or a tuned prompt."""
+    text = system_prompt(role, custom_roles, extra_orders, mode)
+    return {"source": prompt_source(role, custom_roles, mode)[1],
+            "sha256": hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]}

@@ -49,14 +49,19 @@ def evaluate_gate(gate: dict[str, Any] | None, stage_output: dict[str, Any]) -> 
 
 def validate_gates(stages: list[dict[str, Any]]) -> None:
     """Fail fast on invalid gate configs in a stage list."""
+    order = [s["name"] for s in stages]
     for stage in stages:
         gate = stage.get("gate")
         if gate is None:
             continue
         evaluate_gate(gate, stage_output={})  # type/prompt validation
         if gate.get("bounce_to"):
-            names = {s["name"] for s in stages}
-            if gate["bounce_to"] not in names:
+            if gate["bounce_to"] not in order:
                 raise GateError(
                     f"bounce_to {gate['bounce_to']!r} is not a stage in this mission"
+                )
+            if order.index(gate["bounce_to"]) > order.index(stage["name"]):
+                raise GateError(
+                    f"bounce_to {gate['bounce_to']!r} comes after "
+                    f"{stage['name']!r}: work can only go back, never skip ahead"
                 )
