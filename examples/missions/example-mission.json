@@ -24,6 +24,7 @@
     {"name": "release-prep", "role": "devops", "task": "Prepare a portable release; nothing deploys without the owner's sign-off."},
     {"name": "final-gate", "role": "owner", "task": "Final review.",
      "gate": {"type": "human", "prompt": "Release the mission deliverables?"}},
-    {"name": "debrief", "role": "supervisor", "task": "Convene the post-deployment debrief: end-to-end mission review, issues found and how they were solved, total cost to deploy the app, and recommendations for future features and improvements."}
+    {"name": "debrief", "role": "supervisor", "task": "Convene the post-deployment debrief: end-to-end mission review, issues found and how they were solved, total cost to deploy the app, and recommendations for future features and improvements."},
+    {"name": "high-council", "role": "council", "task": "Close the mission with a Council Brief: which models and packages to keep or change for the next mission, with alternatives and a confidence label for each. Proposals only."}
   ]
 }

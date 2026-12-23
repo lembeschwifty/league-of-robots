@@ -44,13 +44,16 @@ Dates are YYYY-MM-DD.
 ### Added
 - **The High Council prompt pack** (`prompts/league-high-council.md`), the
   21st pack: the Robot Elders recommend models and packages at mission intake.
-  Like the other specialists, it is not on the default pipeline.
+- **The High Council closes every mission** (ADR-017): new `council` role and
+  a final `high-council` stage in both profiles, after the debrief. It
+  recommends models and packages for the next mission, proposals only. The
+  debrief and the council now receive the metered model use per stage.
 - Mutual respect, teamwork and sub-agents in `BASE_STANDING_ORDERS`, so the
   harness carries the same ten orders as the member skills.
 - A note in every system prompt on what a role can and cannot do in one text
   request, so no role claims to have run something it only read.
 - Each entry in `stages.jsonl` records the prompt's source and a short hash.
-- `tests/test_handoffs.py`: 25 tests.
+- `tests/test_handoffs.py`: 28 tests.
 
 ### Changed
 - **README rewritten in plain language** (wording only, facts unchanged):

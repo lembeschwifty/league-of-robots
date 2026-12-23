@@ -109,6 +109,27 @@ class TestHandoffs(unittest.TestCase):
                                "interfaces": ["cli"], "goal": ["x"]})
 
 
+class TestHighCouncil(unittest.TestCase):
+    def test_council_closes_both_profiles_with_debrief_and_model_use(self):
+        for profile in ("full", "lite"):
+            result, p = run(profile=profile)
+            self.assertEqual(result["status"], "complete")
+            last = p.adapter.calls[-1]
+            self.assertEqual(last["stage"], "high-council")
+            self.assertIn("Robot Elders", last["system"])
+            self.assertEqual(last["outputs"]["debrief"]["deliverable"],
+                             "debrief work v1")
+            self.assertIn("- implementer: ", last["task"])
+
+    def test_no_sign_off_means_no_council(self):
+        _, p = run(approve=lambda q, s: "final-gate" not in q)
+        self.assertNotIn("high-council", order(p))
+
+    def test_a_council_no_go_cannot_block_a_released_mission(self):
+        result, _ = run(fail={"high-council": 99})
+        self.assertEqual(result["status"], "complete")
+
+
 class TestReplay(unittest.TestCase):
     def test_qa_failure_reaches_the_builder_and_is_retested(self):
         result, p = run(fail={"qa": 1})
@@ -153,7 +174,7 @@ class TestReplay(unittest.TestCase):
     def test_nested_failures_recover(self):
         result, p = run(fail={"qa": 1, "review": 2, "test": 2}, max_iterations=3)
         self.assertEqual(result["status"], "complete")
-        self.assertEqual(order(p)[-1], "debrief")
+        self.assertEqual(order(p)[-1], "high-council")
 
     def test_bounce_forward_is_rejected(self):
         with self.assertRaises(GateError):

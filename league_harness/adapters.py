@@ -76,6 +76,7 @@ DEFAULT_MOCK_SUMMARY = {
     "uat": "UAT complete: standard and edge-case user journeys pass with per-scenario verdicts.",
     "devops": "Release prepared: build and packaging verified, portable, deploy-ready pending sign-off.",
     "techwriter": "Documentation drafted and sufficiency checked.",
+    "council": "Council Brief issued: model and package recommendations for the next mission.",
     "supervisor": "Pipeline coordinated; acceptance criteria tracked; no blockers.",
 }
 

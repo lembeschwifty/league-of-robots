@@ -109,9 +109,10 @@ class TestPipeline(unittest.TestCase):
 
     def test_default_pipeline_shape(self):
         names = [s["name"] for s in DEFAULT_PIPELINE]
-        # The debrief is the only stage after the human gate: it is the
-        # post-deployment record, convened by the supervisor (ADR-007).
-        self.assertEqual(names[-1], "debrief")
+        # Only the debrief (ADR-007) and the High Council's closing brief
+        # (ADR-017) come after the human gate.
+        self.assertEqual(names[names.index("final-gate") + 1:],
+                         ["debrief", "high-council"])
         self.assertIn("final-gate", names)
         self.assertIn("uat", names)  # Fry's UAT stage
         self.assertIn("security", names)

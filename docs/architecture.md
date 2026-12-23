@@ -27,7 +27,8 @@ league_harness/
 5. The mission is `complete` only when every gate, including the human gate, passes.
    After sign-off, the debrief stage records the post-deployment review (ADR-007):
    mission end to end, issues found and solved, total cost to deploy, and
-   recommendations for future features and improvements.
+   recommendations for future features and improvements. The `high-council`
+   stage then closes the run with model and package recommendations (ADR-017).
 
 ## ADRs
 
@@ -141,3 +142,9 @@ league_harness/
 - **Options**: raise the context budget for everything (costly, and still order-dependent) or declare per role what it needs; replay only the builder or every step between fix and check; load whole packs, or only their role layers.
 - **Decision**: (1) stage outputs gain `deliverable`, the work product itself; `HANDOFFS` in `pipeline.py` names whose latest output each role gets in full, plus the most recent work and its own previous attempt. (2) A failed gate moves the run back to its bounce target and forward again through every step in between, except owner sign-offs already given and stages with `"replay": false`. `max_iterations` caps the failures of each gate across the run, so replays cannot multiply calls without limit. (3) `system_prompt()` uses the role layers of the pack and `BASE_STANDING_ORDERS`, which now holds all ten shared orders; `"prompts": "short"` keeps the old prompts. (4) Every prompt ends with a note on what one text request can do.
 - **Consequences**: a role judges the actual work, and a verdict always refers to the current build. Live runs cost more: system prompts grow from about 3,300 to between 5,300 and 8,600 characters, deliverables add input and output tokens, and a late failure re-runs the steps before it. Roles still have no tools, so a test result means tests were written and checked by reading, not executed; the note makes them say so. The packs remain exports of the canonical skills, so lasting prompt changes belong in the skills. Not yet checked against a live model.
+
+### ADR-017: The High Council closes every mission
+- **Context**: the High Council's pack was published but no stage used it. Its pack describes a brief at mission intake; the mission owner asked for it to be the final step.
+- **Options**: an intake stage before the architect; a closing stage after the debrief; a mission-spec option only.
+- **Decision**: both profiles end with `high-council` (role `council`, `always` gate) after the debrief. It reads the debrief, the design and the metered model use per stage, and issues a Council Brief for the next mission: models to keep or change per role, packages to consider (each flagged for security inspection), alternatives, and a confidence label for each. The debrief receives the same metered figures.
+- **Consequences**: the recommendations rest on how the mission actually went, but inform the next mission, not the current one. Each completed run costs one more call. The council proposes only, cannot block a release, and does not run when sign-off is refused. It has no web access in the harness, so model versions and prices it cannot check are labelled unconfirmed. Custom `stages` lists add it themselves, as `example-mission.json` does.

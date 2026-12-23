@@ -114,6 +114,14 @@ ROLES = {
                    "(general-use docs, troubleshooting guides, reference docs) and check "
                    "sufficiency with the mission owner and the team before finalizing.",
     },
+    "council": {
+        "name": "The High Council",
+        "prompt": "You are the First Elder, chair of the High Council of Robots. You "
+                  "recommend which AI models and packages would best serve the owner's "
+                  "goals, weighing frontier, open-source and local options on evidence. "
+                  "You propose and never install or apply anything; what you cannot "
+                  "confirm you label unconfirmed.",
+    },
     "owner": {
         "name": "Mission Owner",
         "prompt": "You are the mission owner and the final gate. Nothing is published, "
@@ -139,6 +147,7 @@ ROLE_PACKS = {
     "uat": "league-uat-fry.md",
     "devops": "league-devops-flexo.md",
     "techwriter": "league-techwriter-robot-1-x.md",
+    "council": "league-high-council.md",
 }
 
 

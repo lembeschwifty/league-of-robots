@@ -46,6 +46,7 @@ HANDOFFS = {
     "architect": (),
     "implementer": ("architect",),
     "devops": ("implementer",),
+    "council": ("architect",),
     "supervisor": (),
     "owner": (),
 }
@@ -82,6 +83,16 @@ DEBRIEF_TASK = (
     "(4) recommendations for future features or improvements."
 )
 
+COUNCIL_TASK = (
+    "Convene as the closing step of this mission. From how it went (the "
+    "debrief, the design and the models used below), issue a Council Brief "
+    "for the owner's next mission: (1) which model to keep or change per "
+    "role, and why, (2) packages or tools worth considering, each flagged "
+    "for security inspection first, (3) alternatives considered, and (4) a "
+    "confidence label per recommendation. Label current model versions and "
+    "prices Unconfirmed unless you could check them. Proposals only."
+)
+
 DEFAULT_PIPELINE = [
     {"name": "architect",  "role": "architect",  "gate": None},
     {"name": "interface-signoff", "role": "owner", "task": INTERFACE_SIGNOFF_TASK,
@@ -110,6 +121,8 @@ DEFAULT_PIPELINE = [
     {"name": "debrief",   "role": "supervisor",
      "task": DEBRIEF_TASK,
      "gate": {"type": "always"}},
+    {"name": "high-council", "role": "council",
+     "task": COUNCIL_TASK, "gate": {"type": "always"}},
 ]
 
 # Lite profile (ADR-008): for small missions where the full bench costs more
@@ -142,6 +155,8 @@ LITE_PIPELINE = [
      "gate": {"type": "human", "prompt": "Release the mission deliverables?"}},
     {"name": "debrief", "role": "supervisor",
      "task": DEBRIEF_TASK, "gate": {"type": "always"}},
+    {"name": "high-council", "role": "council",
+     "task": COUNCIL_TASK, "gate": {"type": "always"}},
 ]
 
 PROFILES = {"full": DEFAULT_PIPELINE, "lite": LITE_PIPELINE}
@@ -488,6 +503,15 @@ class Pipeline:
             lines.append(f"Goal: {self.mission['goal']}")
         if self.mission.get("interfaces"):
             lines.append(f"Target interfaces: {', '.join(self.mission['interfaces'])}")
+        if stage["role"] in ("supervisor", "council"):
+            # Usage is stripped from the context, but the closing steps
+            # report on cost and models, so they get the metered figures.
+            lines.append("Metered so far (stage: model, input/output tokens):")
+            for name, out in self.outputs.items():
+                use = (out or {}).get("usage") or {}
+                lines.append(f"- {name}: {use.get('model', 'unknown')}, "
+                             f"{use.get('input_tokens', 0)}/"
+                             f"{use.get('output_tokens', 0)}")
         step = stage.get("task") or "Do your role's part of this mission."
         return "\n".join(lines) + f"\n\nYour step: {step}"
 
