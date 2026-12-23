@@ -13,6 +13,11 @@ Dates are YYYY-MM-DD.
 
 ## [Unreleased]
 
+### Fixed
+- Removed a rule that appeared twice in the packs of Malfunctioning Eddie (the
+  verdict contract) and the Robot Devil (task completion), left over from the
+  last pack merge.
+
 ### Changed
 - **Handoffs repaired** (ADR-016): every role now receives the work it
   depends on in full (design, latest build, its own previous attempt)
