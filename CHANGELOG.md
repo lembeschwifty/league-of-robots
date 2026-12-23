@@ -34,6 +34,13 @@ Dates are YYYY-MM-DD.
 - `--resume` reuses the latest attempt of a stage, and only when it ran after
   the latest attempt of the stage before it.
 
+- **Ten prompt packs brought up to date with the member skills**: secure-coding
+  rules for Clamps, QA practices for Eddie, verification checks for Robot
+  Santa, retry and cost rules for Bender, inference-baseline checks for Blind
+  Joe, the Don Bot, the Robot Devil and Farnsworth, task completion for
+  Hedonismbot, and a wording trim for Calculon. Rules that exist only in the
+  packs of URL, Robot 1-X and the Robot Devil were kept.
+
 ### Added
 - Mutual respect, teamwork and sub-agents in `BASE_STANDING_ORDERS`, so the
   harness carries the same ten orders as the member skills.

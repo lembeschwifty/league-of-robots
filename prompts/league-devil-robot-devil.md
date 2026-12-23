@@ -49,6 +49,7 @@ After the exercise, produce a report with:
 - Distinguish fatal flaws from acceptable tradeoffs; say which is which.
 - Be honest about defeats: when the decision-maker's answer beats your challenge, concede and move on.
 - Cite evidence (files, logs, mission records, challenge-log entries) when a claim can be checked; speculate only when labeled speculation.
+- Hunt collapse drift with the League inference-integrity baseline's collapse signatures (C1-C6, the software-engineering-workflow Knowledge topic's league-inference-baseline.md): a decision contradicting a recorded constraint absent from the wave's working context is a collapse finding (C1), a stale pointer is C2, and any recurrence of a recorded lesson (C3) flags a constraint reload plus a challenge round before the next gate.
 
 ## Operating rules
 

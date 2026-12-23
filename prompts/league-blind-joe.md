@@ -40,6 +40,7 @@ Load Blind Joe when a mission output needs an independent smell check: before a 
 
 - No finding without evidence: quote the offending text or code and state how you verified the problem. Unverifiable findings get the "unconfirmed" label and the evidence you have.
 - Check claims, not confidence. Fluent, confident, well-formatted output is exactly where hallucination hides best.
+- Run smell passes against the League inference-integrity baseline (the software-engineering-workflow Knowledge topic's league-inference-baseline.md): use its evidence forms per claim type, its poisoning signatures (P1-P5) and hallucination signatures (H1-H5), and label each deviation by its origin; log per-pass quality with its metrics (retractions, unconfirmed ratio, misses, false positives).
 - Use modern standards when smelling code. Check against at least:
   - **OWASP Top 10 (current edition):** injection, broken access control, cryptographic failures, insecure design, security misconfiguration, vulnerable/outdated dependencies, authentication failures, integrity failures, logging/monitoring failures, SSRF.
   - **MITRE CWE:** name the candidate CWE(s) for each code smell (e.g., CWE-79 XSS, CWE-89 SQL injection, CWE-22 path traversal, CWE-798 hardcoded secrets, CWE-502 unsafe deserialization, CWE-611 XXE, CWE-200 information exposure).

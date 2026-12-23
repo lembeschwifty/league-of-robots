@@ -93,6 +93,10 @@ not loaded automatically.
 
 ## Regenerating the shipped packs
 
+**Before the next export:** the packs of URL, Robot 1-X and the Robot Devil
+hold rules that their skills currently lack (checked 2026-12-23). An export
+with `--write` would drop them, so add them to the skills first.
+
 The committed `prompts/` directory is an export snapshot. After editing any
 canonical Vibe skill, re-run the export with `--write` (and `OWNER_NAME` set)
 and commit the refreshed packs together with the skill change, so the drift
