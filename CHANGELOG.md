@@ -42,6 +42,9 @@ Dates are YYYY-MM-DD.
   packs of URL, Robot 1-X and the Robot Devil were kept.
 
 ### Added
+- **The High Council prompt pack** (`prompts/league-high-council.md`), the
+  21st pack: the Robot Elders recommend models and packages at mission intake.
+  Like the other specialists, it is not on the default pipeline.
 - Mutual respect, teamwork and sub-agents in `BASE_STANDING_ORDERS`, so the
   harness carries the same ten orders as the member skills.
 - A note in every system prompt on what a role can and cannot do in one text

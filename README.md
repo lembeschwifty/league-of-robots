@@ -129,6 +129,7 @@ Fry walks end-to-end journeys as a standard user and as edge-case users (first-t
 | Joey Mousepad | The Don Bot's second in command: veto authority over Don Bot decisions to guard against bloat or hallucination, with mutual watching and an emergency fail-safe |
 | Robot Devil | Devil's advocate: challenges significant decisions, argues the opposing side, and afterwards reports how the decisions held up, with recommendations |
 | Preacherbot | Documentation review: checks READMEs and docs for spelling errors, typos, readability, and comprehension ease, and rates clarity |
+| The High Council (Robot Elders) | Recommends AI models and packages before a mission starts; proposals only, nothing is installed without your approval |
 | Hedonismbot | Janitor: cleans up leftover artifacts from demo runs, scratch and temp files, stale working copies, and caches, with pleasure |
 | Amy Wong (Planet Express) | Visual and consistency review: layout, typography, color, spacing, brand consistency, responsive behavior, cross-device and cross-browser rendering |
 | Zoidberg (Planet Express) | Edge-case testing: unusual inputs, network failures, empty or oversized data, destructive actions, i18n, and everything else that can break a user experience |
