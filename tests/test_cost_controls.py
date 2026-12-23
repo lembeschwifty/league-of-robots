@@ -75,7 +75,7 @@ class TestProfiles(unittest.TestCase):
         names = [s["name"] for s in LITE_PIPELINE]
         self.assertNotIn("security", names)
         self.assertNotIn("uat", names)
-        self.assertEqual(names[-1], "debrief")
+        self.assertEqual(names[-2:], ["debrief", "high-council"])
 
     def test_profiles_registry(self):
         self.assertEqual(set(PROFILES), {"full", "lite"})

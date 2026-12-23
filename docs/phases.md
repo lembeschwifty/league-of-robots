@@ -23,7 +23,8 @@ In short:
    been pushed to GitHub: end-to-end mission review, issues found and how they
    were solved, total cost to deploy the app (compute, services, APIs/infra,
    manual effort), and recommendations for future features and improvements.
-   Lessons feed future missions.
+   Lessons feed future missions. The High Council then closes the mission with
+   a Council Brief: models and packages to keep or change next time.
 
 In the harness, Phases 1-3 map to the `architect`,
 `interface-signoff`, `prototype`, `prototype-review`, `implementer`, `test`,
@@ -31,7 +32,8 @@ In the harness, Phases 1-3 map to the `architect`,
 review are the owner's gates between planning and building, ADR-009); Phase 4 maps to the `qa` and `uat` stages,
 both gated before `release-prep`; Phase 5 maps to `release-prep` plus the
 human `final-gate` (the repo push itself happens after the owner's APPROVE);
-and Phase 6 is the `debrief` stage that runs after sign-off (ADR-007). Roles
+and Phase 6 is the `debrief` stage that runs after sign-off (ADR-007),
+followed by `high-council` as the last step (ADR-017). Roles
 that genuinely do not apply to a mission can be skipped via the mission spec
 (ADR-001). Eddie always runs before Flexo, and Fry always runs after Eddie's
 GO: both quality verdicts are in hand before release preparation starts.

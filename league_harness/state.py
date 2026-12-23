@@ -60,9 +60,10 @@ class MissionState:
             except (OSError, json.JSONDecodeError):
                 entries = []
         grouped: dict[str, list[dict[str, Any]]] = {}
-        for entry in entries:
+        for seq, entry in enumerate(entries):
             if isinstance(entry, dict) and entry.get("stage") and "output" in entry:
-                grouped.setdefault(entry["stage"], []).append(entry)
+                grouped.setdefault(entry["stage"], []).append(
+                    {**entry, "seq": seq})
         return grouped
 
     def record_stage(self, entry: dict[str, Any]) -> None:

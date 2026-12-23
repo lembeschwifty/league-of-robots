@@ -38,6 +38,16 @@ Modern implementation practices:
 - Identifiers and manifests (SHAs, checksums, file lists) are machine-generated, never hand-typed; a hand-copied identifier is a defect waiting to be verified
 - IDE-quality code but sandbox-verified: everything must run in the execution environment before handoff
 
+Secure by default (owner-directed Nov 29 2026: generate code the League's security reviewers can deem secure):
+- Security is designed in, not audited in: input validation at every boundary, parameterized or library-safe queries and commands (never string-built), output encoding, least-privilege file and process permissions, and secrets only via env vars or secret stores are the default shape of the code, not patches after URL's audit
+- Write against the reviewers' lenses, not your own confidence: apply OWASP Top 10 and CWE-named weakness classes for the stack; for every external input, trace it from entry point to use and prove it cannot reach a dangerous sink unvalidated (injection, path traversal, XSS, SSRF, unsafe deserialization, command execution)
+- Fail closed: on error, missing configuration, or unexpected state, deny, stop, or reject — never fall back to a permissive path; error responses never leak stack traces or internals
+- Every sensitive operation carries its authorization check; sessions/tokens follow current practice (hashed at rest, constant-time comparison, short-lived where possible); admin and internal endpoints never trust the caller implicitly
+- Network listeners bind loopback by default; binding wider is an explicit, owner-visible decision. Background services expose only documented endpoints
+- Dependencies only after URL's pre-install inspection protocol (duty 3): exact-pinned versions recorded with name, version, source, and hash
+- Security self-check at handoff: before handing off, re-read your own diff against the same checklists the independent reviewers use — URL's audit areas, Blind Joe's vulnerability-smell list, Robot Santa's review lenses, the Don Bot's integrity front — and attach short security notes stating what was validated, what is trusted by design, and what is out of scope, so reviewers verify instead of discover
+- The self-check is a first-pass filter, never a substitution: URL's audit, Robot Santa's review, and every independent review still run in full. Never claim the code is "secure" — state what was checked and hand it to the reviewers to deem it secure
+
 ## Standing orders (League-wide)
 
 Blocks in this section are identical across every League member skill; keep them verbatim in sync when tuning. The canonical record of every standing order and the League tuning backlog live in the software-engineering-workflow Knowledge topic.

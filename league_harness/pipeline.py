@@ -12,6 +12,9 @@ v0.5 adds memory and latency work (ADR-011): curated stage context (long
 strings clamped, decisions/challenges stay in the paper trail), and
 parallel groups — consecutive stages that judge the same work (review +
 security) run concurrently with their gates merged.
+
+ADR-016 repairs the handoffs: each role receives the work it depends on in
+full, and a failed gate replays every step between the fix and the check.
 """
 
 import json
@@ -20,8 +23,8 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from .adapters import AdapterError, build_adapter
-from .agents import (system_prompt, validate_customization,
-                      VALID_ROLES, known_roles)
+from .agents import (prompt_record, system_prompt, validate_customization,
+                      PROMPT_MODES, VALID_ROLES, known_roles)
 from .gates import evaluate_gate, GateError, validate_gates
 from .state import MissionState
 
@@ -31,6 +34,22 @@ DEFAULT_CONTEXT_BUDGET = 4000
 # bounded field-by-field, never by slicing serialized JSON mid-string.
 CONTEXT_STRING_CLAMP = 4000     # max chars for any single string field
 CONTEXT_LIST_ITEMS = 10         # max list items carried in context
+# The work product gets more room than other fields: up to three travel in
+# one prompt, which still fits the default negotiated budget (60000 chars).
+CONTEXT_DELIVERABLE_CLAMP = 16000
+
+# Handoffs (ADR-016): whose latest output a role must see in full, besides
+# the most recent stage and its own previous attempt. Roles not listed here
+# (custom ones included) get DEFAULT_HANDOFF.
+DEFAULT_HANDOFF = ("architect", "implementer")
+HANDOFFS = {
+    "architect": (),
+    "implementer": ("architect",),
+    "devops": ("implementer",),
+    "council": ("architect",),
+    "supervisor": (),
+    "owner": (),
+}
 
 # Prototype-first standing order (ADR-009): before any production code is
 # generated, the owner signs off on the mission's target interfaces and
@@ -64,12 +83,22 @@ DEBRIEF_TASK = (
     "(4) recommendations for future features or improvements."
 )
 
+COUNCIL_TASK = (
+    "Convene as the closing step of this mission. From how it went (the "
+    "debrief, the design and the models used below), issue a Council Brief "
+    "for the owner's next mission: (1) which model to keep or change per "
+    "role, and why, (2) packages or tools worth considering, each flagged "
+    "for security inspection first, (3) alternatives considered, and (4) a "
+    "confidence label per recommendation. Label current model versions and "
+    "prices Unconfirmed unless you could check them. Proposals only."
+)
+
 DEFAULT_PIPELINE = [
     {"name": "architect",  "role": "architect",  "gate": None},
     {"name": "interface-signoff", "role": "owner", "task": INTERFACE_SIGNOFF_TASK,
      "gate": {"type": "human", "prompt": INTERFACE_SIGNOFF_PROMPT}},
     {"name": "prototype", "role": "implementer",
-     "task": PROTOTYPE_TASK, "gate": None},
+     "task": PROTOTYPE_TASK, "gate": None, "replay": False},
     {"name": "prototype-review", "role": "owner", "task": PROTOTYPE_REVIEW_TASK,
      "gate": {"type": "human", "prompt": PROTOTYPE_REVIEW_PROMPT}},
     {"name": "implementer", "role": "implementer",
@@ -92,6 +121,8 @@ DEFAULT_PIPELINE = [
     {"name": "debrief",   "role": "supervisor",
      "task": DEBRIEF_TASK,
      "gate": {"type": "always"}},
+    {"name": "high-council", "role": "council",
+     "task": COUNCIL_TASK, "gate": {"type": "always"}},
 ]
 
 # Lite profile (ADR-008): for small missions where the full bench costs more
@@ -103,7 +134,7 @@ LITE_PIPELINE = [
     {"name": "interface-signoff", "role": "owner", "task": INTERFACE_SIGNOFF_TASK,
      "gate": {"type": "human", "prompt": INTERFACE_SIGNOFF_PROMPT}},
     {"name": "prototype", "role": "implementer",
-     "task": PROTOTYPE_TASK, "gate": None},
+     "task": PROTOTYPE_TASK, "gate": None, "replay": False},
     {"name": "prototype-review", "role": "owner", "task": PROTOTYPE_REVIEW_TASK,
      "gate": {"type": "human", "prompt": PROTOTYPE_REVIEW_PROMPT}},
     {"name": "implementer", "role": "implementer", "gate": {"type": "always"}},
@@ -124,6 +155,8 @@ LITE_PIPELINE = [
      "gate": {"type": "human", "prompt": "Release the mission deliverables?"}},
     {"name": "debrief", "role": "supervisor",
      "task": DEBRIEF_TASK, "gate": {"type": "always"}},
+    {"name": "high-council", "role": "council",
+     "task": COUNCIL_TASK, "gate": {"type": "always"}},
 ]
 
 PROFILES = {"full": DEFAULT_PIPELINE, "lite": LITE_PIPELINE}
@@ -175,6 +208,10 @@ def _validate_mission(mission: dict[str, Any]) -> None:
         raise ValueError(
             "A mission spec cannot set both 'stages' and 'profile': "
             "explicit stages already define the pipeline.")
+    goal = mission.get("goal")
+    if goal is not None and (not isinstance(goal, str) or not goal.strip()):
+        raise ValueError("'goal' must be a non-empty string or omitted.")
+    _validate_prompt_mode(mission)
     # Mission-level customization (ADR-014): custom roles and extra
     # standing orders are validated up front, and every stage role must
     # be known before the run starts (fail fast instead of a mid-run KeyError).
@@ -192,6 +229,13 @@ def _validate_mission(mission: dict[str, Any]) -> None:
             raise ValueError(f"Every stage needs a name and a role; got: {s}")
     _validate_parallel_groups(stages)
     validate_gates(stages)
+
+
+def _validate_prompt_mode(mission: dict[str, Any]) -> None:
+    if mission.get("prompts", "full") not in PROMPT_MODES:
+        raise ValueError(
+            f"Invalid 'prompts' {mission['prompts']!r}: use one of "
+            f"{sorted(PROMPT_MODES)}.")
 
 
 def _validate_stage_roles(mission: dict[str, Any]) -> None:
@@ -263,6 +307,7 @@ class Pipeline:
         validate_gates(self.stages)
         validate_customization(mission.get("roles"), mission.get("extra_orders"))
         _validate_stage_roles(mission)
+        _validate_prompt_mode(mission)
         self.adapter = build_adapter(mission)
         self.max_iterations = int(mission.get("max_iterations", 3))
         self.context_budget = int(mission.get("context_budget", DEFAULT_CONTEXT_BUDGET))
@@ -270,6 +315,10 @@ class Pipeline:
         self.human_gate = human_gate_handler
         self.outputs: dict[str, Any] = {}
         self._adapter_calls = 0
+        self._stage_roles = {s["name"]: s["role"] for s in self.stages}
+        self._runs: dict[str, int] = {}      # times each stage ran
+        self._failures: dict[str, int] = {}  # times each gate failed
+        self._resumed: set[str] = set()
         if resume:
             self._seed_from_previous_run()
 
@@ -280,25 +329,31 @@ class Pipeline:
         are never reused: sign-off is always re-asked.
         """
         previous = self.state.load_previous_stages()
+        last_seq = -1
         for stage in self.stages:
             gate = stage.get("gate")
             if gate and gate.get("type") == "human":
                 break  # sign-off is always fresh; everything after re-runs
-            outputs = [e["output"] for e in previous.get(stage["name"], [])]
-            for out in outputs:
-                try:
-                    passed, _ = evaluate_gate(gate, out)
-                except GateError:
-                    passed = False
-                if passed:
-                    self.outputs[stage["name"]] = out
-                    self.state.record_stage({
-                        "stage": stage["name"], "role": stage["role"],
-                        "attempt": 0, "output": out, "resumed": True,
-                    })
-                    break
-            if stage["name"] not in self.outputs:
+            entries = previous.get(stage["name"], [])
+            if not entries:
                 break  # first unfinished stage: stop replaying
+            # Only the latest attempt counts, and only if it ran after the
+            # latest attempt of the stage before it: an older pass judged
+            # work that has been replaced since (ADR-016).
+            entry = entries[-1]
+            try:
+                passed, _ = evaluate_gate(gate, entry["output"])
+            except GateError:
+                passed = False
+            if not passed or entry["seq"] < last_seq:
+                break
+            last_seq = entry["seq"]
+            self.outputs[stage["name"]] = entry["output"]
+            self._resumed.add(stage["name"])
+            self.state.record_stage({
+                "stage": stage["name"], "role": stage["role"],
+                "attempt": 0, "output": entry["output"], "resumed": True,
+            })
 
     def run(self) -> dict[str, Any]:
         """Run the mission to completion, a blocking sign-off, or a bounce limit."""
@@ -311,30 +366,47 @@ class Pipeline:
         if caps:
             self.state.record_stage({"stage": "capabilities", "role": "orchestrator",
                                      "attempt": 0, "capabilities": caps})
+        index = {s["name"]: n for n, s in enumerate(self.stages)}
         i = 0
+        target = replay_until = -1
+        feedback: str | None = None
         while i < len(self.stages):
-            stage = self.stages[i]
             group = self._collect_group(i)
-            if len(group) > 1:
+            names = {s["name"] for s in group}
+            if names <= self._resumed:
+                self._resumed -= names  # reuse once; a replay runs it again
                 i += len(group)
-                # Skip a resumed group only when every member already passed.
-                if all(self.outputs.get(s["name"]) is not None
-                       and self._gate_already_passed(s) for s in group):
-                    continue
-                result = self._run_parallel_group(group)
-                if result["status"] != "passed":
-                    self.state.finalize(f"blocked:{result['stage']}")
-                    return result
                 continue
-            i += 1
-            if stage["name"] in self.outputs and self._gate_already_passed(stage):
-                continue  # resumed stage: already passed, skip the adapter call
-            result = self._run_stage_with_bounces(stage)
-            if result["status"] != "passed":
-                self.state.finalize(f"blocked:{stage['name']}")
+            if i < replay_until and i != target and self._skip_on_replay(group[0]):
+                i += len(group)
+                continue
+            result = self._run_group(group, feedback if i == target else None)
+            if result["status"] == "blocked":
+                self.state.finalize(f"blocked:{result['stage']}")
                 return result
+            if result["status"] == "bounced":
+                # Go back to the fix, then forward again through every step
+                # in between, so nothing is judged on outdated work.
+                feedback = result["feedback"]
+                replay_until = max(replay_until, i)
+                target = i = self._group_start(index[result["bounce_to"]])
+                continue
+            i += len(group)
         self.state.finalize("complete")
         return {"status": "complete", "stage": None, "output": None}
+
+    @staticmethod
+    def _skip_on_replay(stage: dict[str, Any]) -> bool:
+        """Sign-offs already given in this run stand during a replay, and a
+        stage can opt out with "replay": false (the prototype does)."""
+        gate = stage.get("gate") or {}
+        return gate.get("type") == "human" or stage.get("replay") is False
+
+    def _group_start(self, i: int) -> int:
+        name = self.stages[i].get("parallel_group")
+        while name and i > 0 and self.stages[i - 1].get("parallel_group") == name:
+            i -= 1
+        return i
 
     def _collect_group(self, i: int) -> list[dict[str, Any]]:
         """Consecutive stages sharing this stage's parallel_group, if any."""
@@ -347,123 +419,113 @@ class Pipeline:
             i += 1
         return group
 
-    def _run_parallel_group(self, group: list[dict[str, Any]]) -> dict[str, Any]:
-        """Run a parallel group concurrently (ADR-011): the reviewer and the
-        security auditor both judge the implementer's output, so they fire
-        at the same time (paced by the shared Pacer), record both outputs,
-        and their gates are merged — one failure feedback, one shared
-        bounce target, re-run as a group up to max_iterations.
+    def _run_group(self, group: list[dict[str, Any]],
+                   feedback: str | None) -> dict[str, Any]:
+        """Run one stage, or a parallel group concurrently (ADR-011), record
+        the outputs and judge the gates. Failures in a group are merged into
+        one feedback for their shared bounce target.
+
+        Returns status "passed", "bounced" (with bounce_to and feedback) or
+        "blocked". A gate may fail max_iterations times per run in total, so
+        nested replays cannot multiply the number of model calls.
         """
-        attempts = 0
-        while True:
-            attempts += 1
-            if attempts > self.max_iterations:
-                return {"status": "blocked", "stage": group[0]["name"],
-                        "reason": f"max_iterations ({self.max_iterations}) exceeded at parallel group "
-                                  f"({', '.join(s['name'] for s in group)})"}
+        if len(group) == 1:
+            outs = [self._run_stage(group[0], feedback)]
+        else:
             with ThreadPoolExecutor(max_workers=len(group)) as ex:
-                outs = list(ex.map(lambda s: self._run_stage(s, None), group))
-            for s, out in zip(group, outs):
-                self.outputs[s["name"]] = out
-                self.state.record_stage({
-                    "stage": s["name"], "role": s["role"],
-                    "attempt": attempts, "output": out,
-                })
-                self._record_paper_trail(out)
-            failures = []
-            for s, out in zip(group, outs):
-                passed, reason = evaluate_gate(s.get("gate"), out)
-                if not passed:
-                    failures.append((s, out, reason))
-            if not failures:
-                return {"status": "passed", "stage": group[-1]["name"],
-                        "output": outs[-1]}
-            bounce_to = (failures[0][0].get("gate") or {}).get("bounce_to")
-            if not bounce_to:
-                return {"status": "blocked", "stage": failures[0][0]["name"],
-                        "reason": f"gate failed: {failures[0][2]}"}
-            findings = [f for _, out, _ in failures for f in out.get("findings", [])]
-            feedback = (f"Parallel gates FAILED at "
-                        f"{', '.join(s['name'] for s, _, _ in failures)}: "
-                        + "; ".join(reason for _, _, reason in failures)
-                        + f". Merged findings: {findings}. "
-                        + f"Routing back to {bounce_to!r}.")
-            target = next(s for s in self.stages if s["name"] == bounce_to)
-            res = self._run_stage_with_bounces(target, feedback)
-            if res["status"] != "passed":
-                return res
-            # Re-run the whole group against the fixed output.
-
-    def _gate_already_passed(self, stage: dict[str, Any]) -> bool:
-        gate = stage.get("gate")
-        if gate and gate.get("type") == "human":
-            return False  # sign-off is never carried over
-        passed, _ = evaluate_gate(gate, self.outputs[stage["name"]])
-        return passed
-
-    def _run_stage_with_bounces(self, stage: dict[str, Any],
-                                initial_feedback: str | None = None) -> dict[str, Any]:
-        attempts = 0
-        feedback = initial_feedback
-        while True:
-            attempts += 1
-            if attempts > self.max_iterations:
-                return {"status": "blocked", "stage": stage["name"],
-                        "reason": f"max_iterations ({self.max_iterations}) exceeded at stage {stage['name']!r}"}
-            output = self._run_stage(stage, feedback)
-            self.outputs[stage["name"]] = output
+                outs = list(ex.map(lambda s: self._run_stage(s, feedback), group))
+        for s, out in zip(group, outs):
+            self._runs[s["name"]] = self._runs.get(s["name"], 0) + 1
+            # Re-insert so the order of outputs is the order of the work.
+            self.outputs.pop(s["name"], None)
+            self.outputs[s["name"]] = out
             self.state.record_stage({
-                "stage": stage["name"], "role": stage["role"],
-                "attempt": attempts, "output": output,
+                "stage": s["name"], "role": s["role"],
+                "attempt": self._runs[s["name"]],
+                "prompt": prompt_record(s["role"], *self._prompt_args()),
+                "output": out,
             })
-            self._record_paper_trail(output)
+            self._record_paper_trail(out)
 
-            gate = stage.get("gate")
-            if gate and gate.get("type") == "human":
-                question = f"[{stage['name']}] {gate.get('prompt', 'Approve?')}"
-                if "{interfaces}" in question:
-                    # ADR-009: owner sign-off prompts can name the mission's
-                    # declared interfaces so the owner signs off on what they
-                    # see, not a generic question.
-                    declared = ", ".join(self.mission.get("interfaces", [])) or "none"
-                    question = question.replace("{interfaces}", declared)
-                if not self.human_gate(question, self._status_summary()):
-                    return {"status": "blocked", "stage": stage["name"],
-                            "reason": "human gate: sign-off not given"}
-                return {"status": "passed", "stage": stage["name"], "output": output}
+        stage = group[0]
+        gate = stage.get("gate") or {}
+        if gate.get("type") == "human":
+            question = f"[{stage['name']}] {gate.get('prompt', 'Approve?')}"
+            if "{interfaces}" in question:
+                # ADR-009: owner sign-off prompts can name the mission's
+                # declared interfaces so the owner signs off on what they
+                # see, not a generic question.
+                declared = ", ".join(self.mission.get("interfaces", [])) or "none"
+                question = question.replace("{interfaces}", declared)
+            if not self.human_gate(question, self._status_summary()):
+                return {"status": "blocked", "stage": stage["name"],
+                        "reason": "human gate: sign-off not given"}
+            return {"status": "passed", "stage": stage["name"], "output": outs[0]}
 
-            passed, reason = evaluate_gate(gate, output)
-            if passed:
-                return {"status": "passed", "stage": stage["name"], "output": output}
+        failures = []
+        for s, out in zip(group, outs):
+            passed, reason = evaluate_gate(s.get("gate"), out)
+            if not passed:
+                failures.append((s, out, reason))
+        if not failures:
+            return {"status": "passed", "stage": group[-1]["name"],
+                    "output": outs[-1]}
+        failed = failures[0][0]["name"]
+        reasons = "; ".join(f"{s['name']}: {reason}" for s, _, reason in failures)
+        bounce_to = next((s["gate"]["bounce_to"] for s, _, _ in failures
+                          if s["gate"].get("bounce_to")), None)
+        if not bounce_to:
+            return {"status": "blocked", "stage": failed,
+                    "reason": f"gate failed: {reasons}"}
+        for s, _, _ in failures:
+            self._failures[s["name"]] = self._failures.get(s["name"], 0) + 1
+            if self._failures[s["name"]] >= self.max_iterations:
+                return {"status": "blocked", "stage": s["name"],
+                        "reason": f"max_iterations ({self.max_iterations}) "
+                                  f"reached at stage {s['name']!r}: {reasons}"}
+        findings = [f for _, out, _ in failures for f in out.get("findings", [])]
+        return {"status": "bounced", "stage": failed, "bounce_to": bounce_to,
+                "feedback": f"Gate not passed yet at {reasons}. "
+                            f"Findings: {findings}. Address each finding, and "
+                            "stay within the interfaces and prototype the "
+                            "mission owner approved; flag anything that would "
+                            "need a new approval."}
 
-            bounce_to = (gate or {}).get("bounce_to")
-            if bounce_to:
-                feedback = (f"Gate FAILED at stage {stage['name']!r}: {reason}. "
-                            f"Findings: {output.get('findings', [])}. "
-                            f"Routing back to {bounce_to!r}.")
-                # Jump to the bounce target immediately, then resume.
-                target = next(s for s in self.stages if s["name"] == bounce_to)
-                res = self._run_stage_with_bounces(target)
-                if res["status"] != "passed":
-                    return res
-                feedback = None
-                # Re-run this stage once more against the fixed output.
-                continue
-            return {"status": "blocked", "stage": stage["name"],
-                    "reason": f"gate failed: {reason}"}
+    def _prompt_args(self) -> tuple[Any, Any, str]:
+        return (self.mission.get("roles"), self.mission.get("extra_orders"),
+                self.mission.get("prompts", "full"))
+
+    def _task_text(self, stage: dict[str, Any]) -> str:
+        """The mission brief travels with every step (ADR-016): a stage with
+        its own task used to lose the description, and 'goal' was unread."""
+        lines = [f"Mission brief: {self.mission['description']}"]
+        if self.mission.get("goal"):
+            lines.append(f"Goal: {self.mission['goal']}")
+        if self.mission.get("interfaces"):
+            lines.append(f"Target interfaces: {', '.join(self.mission['interfaces'])}")
+        if stage["role"] in ("supervisor", "council"):
+            # Usage is stripped from the context, but the closing steps
+            # report on cost and models, so they get the metered figures.
+            lines.append("Metered so far (stage: model, input/output tokens):")
+            for name, out in self.outputs.items():
+                use = (out or {}).get("usage") or {}
+                lines.append(f"- {name}: {use.get('model', 'unknown')}, "
+                             f"{use.get('input_tokens', 0)}/"
+                             f"{use.get('output_tokens', 0)}")
+        step = stage.get("task") or "Do your role's part of this mission."
+        return "\n".join(lines) + f"\n\nYour step: {step}"
 
     def _run_stage(self, stage: dict[str, Any], feedback: str | None) -> dict[str, Any]:
-        task = stage.get("task", self.mission["description"])
+        task = self._task_text(stage)
         if feedback:
             task = f"{task}\n\nPRIOR FEEDBACK TO ADDRESS:\n{feedback}"
         context = {"mission": self.mission["name"],
-                   "outputs": self._trimmed_context()}
+                   "outputs": self._trimmed_context(stage)}
         self._adapter_calls += 1
         try:
             return self.adapter.run_stage(
-                role=stage["role"], system_prompt=system_prompt(stage["role"],
-                                              self.mission.get("roles"),
-                                              self.mission.get("extra_orders")),
+                role=stage["role"], system_prompt=system_prompt(
+                    stage["role"], *self._prompt_args()),
                 task=task, context=context, stage=stage["name"],
                 # Per-stage model tiering (ADR-008); mission-level model is
                 # the default, env var the fallback inside the adapter.
@@ -476,48 +538,70 @@ class Pipeline:
                     "artifacts": [], "adapter_error": True,
                     "usage": {"input_tokens": 0, "output_tokens": 0, "model": "error"}}
 
-    def _trimmed_context(self) -> dict[str, Any]:
-        """Curated stage context (ADR-008 budget, ADR-011 curation): the most
-        recent stage's output travels verbatim minus the paper-trail fields
-        (decisions and challenges are already recorded in decisions.md /
-        challenges.md; usage is metering, not context); older stages travel
-        as summary entries within the mission's context_budget characters.
-        Every string is clamped and every list capped BEFORE serialization,
-        so the budget is real content, not whitespace or one runaway field.
+    def _full_outputs_for(self, stage: dict[str, Any] | None) -> set[str]:
+        """Names of the outputs this stage must see in full (ADR-016)."""
+        # An owner stage records a sign-off, not work, so it never takes the
+        # "most recent" place from the work it signed off.
+        work = [n for n in self.outputs if self._stage_roles.get(n) != "owner"]
+        full = {(work or list(self.outputs))[-1]}
+        if stage is None:
+            return full
+        role = stage["role"]
+        for needed in (*HANDOFFS.get(role, DEFAULT_HANDOFF), role):
+            latest = [n for n in work if self._stage_roles.get(n) == needed]
+            full.update(latest[-1:])
+        return full
+
+    def _trimmed_context(self, stage: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Curated stage context (ADR-008 budget, ADR-011 curation, ADR-016
+        handoffs): the outputs this role depends on travel in full, minus the
+        paper-trail fields (decisions and challenges are already recorded in
+        decisions.md / challenges.md; usage is metering, not context); other
+        stages travel as summary entries within the mission's context_budget
+        characters, newest first. Every string is clamped and every list
+        capped BEFORE serialization, so the budget is real content, not
+        whitespace or one runaway field.
         """
-        outputs = self.outputs
-        if not outputs:
+        if not self.outputs:
             return {}
-        names = list(outputs)
-        recent = names[-1]
-        trimmed: dict[str, Any] = {}
+        full = self._full_outputs_for(stage)
+        picked: dict[str, Any] = {}
         used = 0
-        for name in names[:-1]:
-            out = outputs[name] or {}
-            summary = str(out.get("summary", ""))[:500]
-            entry = {"summary": summary,
-                     "verdict": out.get("verdict", "")}
-            cost = len(json.dumps(entry, separators=(",", ":")))
-            if used + cost > self.context_budget:
-                break  # budget exhausted: older stages drop out first
-            trimmed[name] = entry
-            used += cost
-        rec = dict(outputs[recent] or {})
-        rec.pop("decisions", None)
-        rec.pop("challenges", None)
-        rec.pop("usage", None)
-        trimmed[recent] = self._clamp_output(rec)
-        return trimmed
+        budget_left = True
+        for name in reversed(self.outputs):
+            out = self.outputs[name] or {}
+            if name in full:
+                picked[name] = self._clamp_output(
+                    {k: v for k, v in out.items()
+                     if k not in ("decisions", "challenges", "usage")})
+            elif budget_left:
+                entry = {"summary": str(out.get("summary", ""))[:500],
+                         "verdict": out.get("verdict", "")}
+                used += len(json.dumps(entry, separators=(",", ":")))
+                if used > self.context_budget:
+                    budget_left = False  # older stages drop out first
+                else:
+                    picked[name] = entry
+        return {name: picked[name] for name in self.outputs if name in picked}
 
     @staticmethod
     def _clamp_output(out: dict[str, Any]) -> dict[str, Any]:
         """Clamp long strings and cap lists (ADR-011). Applied only to the
-        verbatim recent entry; the model needs its substance, not an unbounded
+        entries that travel in full; the model needs its substance, not an unbounded
         echo of a chatty prior stage.
         """
         clamped: dict[str, Any] = {}
         for key, value in out.items():
-            if isinstance(value, str):
+            if key == "deliverable":
+                text = value if isinstance(value, str) else json.dumps(
+                    value, ensure_ascii=False)
+                extra = len(text) - CONTEXT_DELIVERABLE_CLAMP
+                if extra > 0:
+                    text = (text[:CONTEXT_DELIVERABLE_CLAMP]
+                            + f"\n[...{extra} more characters not shown...]")
+                if text:
+                    clamped[key] = text
+            elif isinstance(value, str):
                 clamped[key] = value[:CONTEXT_STRING_CLAMP]
             elif isinstance(value, list):
                 items = value[:CONTEXT_LIST_ITEMS]

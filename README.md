@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 149-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 183-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -58,7 +58,7 @@ During the run, the program pauses at the final gate. Type `APPROVE` to finish, 
 
 ## Using it
 
-**Every run** prints one friendly status line per step, then stops at the final gate. After your sign-off, the debrief step writes the post-run record: what happened end to end, which issues were found and solved, the total cost, and recommendations.
+**Every run** prints one friendly status line per step, then stops at the final gate. After your sign-off, the debrief step writes the post-run record: what happened end to end, which issues were found and solved, the total cost, and recommendations. The High Council then closes the mission with a brief on which models and packages to use next time.
 
 **Your own task:** copy `examples/missions/example-mission.json`, change `"description"`, and run it again. Run `validate` first to check the file before you run it.
 
@@ -115,6 +115,7 @@ If you don't set a model variable, each provider falls back to a sensible defaul
 | `ux` | Calculon | design checks, when the work has a user interface |
 | `techwriter` | Robot 1-X | documentation, when appropriate |
 | `supervisor` | Bender | coordinates the whole run; convenes the debrief |
+| `council` | The High Council (Robot Elders) | closes the mission: recommends models and packages for the next one, installs nothing |
 | `owner` | You | the final gate: your typed APPROVE |
 
 Fry walks end-to-end journeys as a standard user and as edge-case users (first-timers, unusual input, empty states, interruptions), with a pass / pass-with-concerns / fail verdict per scenario. Tinny Tim verifies the code, Eddie the features; Fry that it works for humans.
@@ -137,7 +138,7 @@ Fry walks end-to-end journeys as a standard user and as edge-case users (first-t
 
 The wider crew is not on the default pipeline: the supervisor (or you, by name) calls in the specialist a mission needs, and they work under the same standing orders as the core team: quality over speed, every claim backed by evidence, and nothing ships without your typed APPROVE.
 
-**After each run:** every run writes a folder you can open and read — what every step said and did (including retries), the important choices with reasons, and where team members questioned each other's decisions. The last step of a completed run is the debrief, and it only runs after your sign-off: a blocked release has no debrief. What is in the folder, field by field, is on [the site's pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
+**After each run:** every run writes a folder you can open and read — what every step said and did (including retries), the important choices with reasons, and where team members questioned each other's decisions. The last steps of a completed run are the debrief and the High Council's brief, and they only run after your sign-off: a blocked release has no debrief. What is in the folder, field by field, is on [the site's pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
 
 ## Honest limitations
 
@@ -164,7 +165,7 @@ Details for developers, below the plain-language part.
 
 ## Mission spec format
 
-A mission is a JSON file: `name`, `description`, the required `interfaces` (`ui` and/or `cli`), and either a `stages` list or a `profile` (never both); omit both for the default pipeline. Names are validated up front, duplicate stages and unknown roles are rejected, and every stage output is a strict JSON object. Full field list, a worked example, validation rules and the default-settings table: [mission-spec section](https://lembeschwifty.github.io/league-of-robots/#spec).
+A mission is a JSON file: `name`, `description`, the required `interfaces` (`ui` and/or `cli`), and either a `stages` list or a `profile` (never both); omit both for the default pipeline. An optional `goal` is passed to every step, and `"prompts": "short"` swaps the full role prompts for shorter, cheaper ones. Names are validated up front, duplicate stages and unknown roles are rejected, and every stage output is a strict JSON object. Full field list, a worked example, validation rules and the default-settings table: [mission-spec section](https://lembeschwifty.github.io/league-of-robots/#spec).
 
 ## Customizing the team
 
@@ -172,11 +173,11 @@ Two optional mission-spec keys shape the team itself (ADR-014). `"roles"` adds a
 
 ## Gate types
 
-Four types: `always` (informational stages), `require_flag` (e.g. `tests_passed`), `require_verdict` (e.g. `GO`), and `human` (your typed `APPROVE`). A failed gate bounces findings back to the right stage up to `max_iterations`, then blocks; a failed gate with no bounce target blocks immediately. Full table and the field-tested lesson on gate-flag wording: [gates section](https://lembeschwifty.github.io/league-of-robots/#gates).
+Four types: `always` (informational stages), `require_flag` (e.g. `tests_passed`), `require_verdict` (e.g. `GO`), and `human` (your typed `APPROVE`). A failed gate sends the findings back to the right stage and re-runs every check in between, up to `max_iterations`, then blocks; a failed gate with no bounce target blocks immediately. Full table and the field-tested lesson on gate-flag wording: [gates section](https://lembeschwifty.github.io/league-of-robots/#gates).
 
 ## Default pipeline
 
-Thirteen stages, architect through debrief, with your typed sign-off at the interface, prototype and final gates; review and security run concurrently as one audit round. Stage-by-stage table (roles, gates, bounce targets) and the ADR notes behind the shape: [pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
+Fourteen stages, architect through High Council, with your typed sign-off at the interface, prototype and final gates; review and security run concurrently as one audit round. Stage-by-stage table (roles, gates, bounce targets) and the ADR notes behind the shape: [pipeline section](https://lembeschwifty.github.io/league-of-robots/#pipeline).
 
 ## Exit codes
 

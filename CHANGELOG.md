@@ -14,6 +14,48 @@ Dates are YYYY-MM-DD.
 ## [Unreleased]
 
 ### Changed
+- **Handoffs repaired** (ADR-016): every role now receives the work it
+  depends on in full (design, latest build, its own previous attempt)
+  instead of a 500-character summary, through a new `deliverable` field in
+  the stage output. Text over 16,000 characters is cut with a visible marker.
+- **Fixes are re-checked** (ADR-016): when a gate fails, the run goes back to
+  the bounce target and then forward again through every step in between. A QA
+  rejection now reaches the builder, and fixes after review, security or UAT
+  are re-tested. Owner sign-offs already given and stages marked
+  `"replay": false` (the prototype) are not repeated.
+- **`max_iterations` counts failures of a gate across the whole run**, and the
+  run blocks on the last one instead of paying for one more fix first.
+- **Built-in roles run on their full prompt packs** from `prompts/`
+  (ADR-016). Set `"prompts": "short"` in a mission for the previous short
+  prompts. Live runs send more input tokens per call than before.
+- The mission description, `goal` and target interfaces reach every stage.
+  `goal` was previously ignored.
+- A `bounce_to` that points at a later stage is now rejected at validation.
+- `--resume` reuses the latest attempt of a stage, and only when it ran after
+  the latest attempt of the stage before it.
+
+- **Ten prompt packs brought up to date with the member skills**: secure-coding
+  rules for Clamps, QA practices for Eddie, verification checks for Robot
+  Santa, retry and cost rules for Bender, inference-baseline checks for Blind
+  Joe, the Don Bot, the Robot Devil and Farnsworth, task completion for
+  Hedonismbot, and a wording trim for Calculon. Rules that exist only in the
+  packs of URL, Robot 1-X and the Robot Devil were kept.
+
+### Added
+- **The High Council prompt pack** (`prompts/league-high-council.md`), the
+  21st pack: the Robot Elders recommend models and packages at mission intake.
+- **The High Council closes every mission** (ADR-017): new `council` role and
+  a final `high-council` stage in both profiles, after the debrief. It
+  recommends models and packages for the next mission, proposals only. The
+  debrief and the council now receive the metered model use per stage.
+- Mutual respect, teamwork and sub-agents in `BASE_STANDING_ORDERS`, so the
+  harness carries the same ten orders as the member skills.
+- A note in every system prompt on what a role can and cannot do in one text
+  request, so no role claims to have run something it only read.
+- Each entry in `stages.jsonl` records the prompt's source and a short hash.
+- `tests/test_handoffs.py`: 28 tests.
+
+### Changed
 - **README rewritten in plain language** (wording only, facts unchanged):
   now follows the League README standard section order (pitch → what it
   does → requirements → tested quick start → usage → honest limitations →

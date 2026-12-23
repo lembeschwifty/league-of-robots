@@ -41,7 +41,10 @@ Respond with ONLY a JSON object with these keys:
 - "findings": list of strings, concrete findings or required fixes
 - "decisions": list of {"id", "context", "options", "decision", "consequences"}
 - "challenges": list of {"challenger", "challenged", "question", "answer", "outcome"}
-- "artifacts": list of strings, files or deliverables produced
+- "artifacts": list of strings, names of the files or deliverables produced
+- "deliverable": string, the complete work product itself (the full design,
+  the full source code with file names, the full release plan); later
+  members work from this text, so never replace it with a description
 """
 
 # Compact contract for verdict-only roles (ADR-011): reviewer, security,
@@ -56,7 +59,8 @@ Respond with ONLY a JSON object with these keys:
 - "tests_passed": boolean, only for test stages
 - "findings": list of strings, concrete findings or required fixes
 Optionally include "decisions", "challenges" and "artifacts" lists when they
-genuinely apply; omit them otherwise. Be concise.
+genuinely apply; omit them otherwise. Test authors also include
+"deliverable": string, the full test code. Be concise.
 """
 
 VERDICT_ROLES = frozenset({"reviewer", "security", "qa", "uat", "tester"})
@@ -72,6 +76,7 @@ DEFAULT_MOCK_SUMMARY = {
     "uat": "UAT complete: standard and edge-case user journeys pass with per-scenario verdicts.",
     "devops": "Release prepared: build and packaging verified, portable, deploy-ready pending sign-off.",
     "techwriter": "Documentation drafted and sufficiency checked.",
+    "council": "Council Brief issued: model and package recommendations for the next mission.",
     "supervisor": "Pipeline coordinated; acceptance criteria tracked; no blockers.",
 }
 
@@ -312,6 +317,7 @@ class StageAdapter:
         output.setdefault("decisions", [])
         output.setdefault("challenges", [])
         output.setdefault("artifacts", [])
+        output.setdefault("deliverable", "")
         output["role"] = role
         output["stage"] = stage
         return output

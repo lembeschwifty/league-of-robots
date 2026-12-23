@@ -58,6 +58,7 @@ Behavior:
 | `prompts/league-preacherbot.md` | Document nagger: spelling and comprehension review, clarity rating, League sermon |
 | `prompts/league-janitor-hedonismbot.md` | Janitor: sweeps leftover run artifacts, scratch and temp files when garbage exists; manifest first, durable files never touched |
 | `prompts/league-orchestrator-izac.md` | Orchestrator: synchronizes and orchestrates all members alongside the supervisor (Bender decides, iZac keeps the room in sync) |
+| `prompts/league-high-council.md` | The Robot Elders: recommend models and packages; the closing step of every mission (ADR-017) |
 
 ## Using a pack with any backend
 
@@ -79,7 +80,23 @@ Or assign packs per role in a mission spec and run them through the harness
 pipeline with any of the registered model adapters (see the README
 **Adapters** section).
 
+## How missions use the packs
+
+Built-in roles load their pack from `prompts/` on every run (ADR-016). The
+harness sends the persona, role contract and professional standards, and adds
+its own copy of the standing orders. Set `"prompts": "short"` in a mission
+spec for the one-paragraph prompts in `league_harness/agents.py`. A role
+re-prompted under the mission's `"roles"` key uses that prompt instead. Each
+entry in the run's `stages.jsonl` records which prompt was used.
+
+Members without a built-in role (for example Blind Joe or the Don Bot) are
+not loaded automatically.
+
 ## Regenerating the shipped packs
+
+**Before the next export:** the packs of URL, Robot 1-X and the Robot Devil
+hold rules that their skills currently lack (checked 2026-12-23). An export
+with `--write` would drop them, so add them to the skills first.
 
 The committed `prompts/` directory is an export snapshot. After editing any
 canonical Vibe skill, re-run the export with `--write` (and `OWNER_NAME` set)
