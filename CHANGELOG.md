@@ -21,6 +21,8 @@ Dates are YYYY-MM-DD.
   Large 4, now Mistral's default: its streamed "thinking" arrives as a list of
   parts. The harness now keeps the answer and drops the thinking, as it already
   did for replies that are not streamed.
+- Malfunctioning Eddie (QA) now receives the test code in full. He was asked to
+  judge quality with only a summary of the tests.
 
 ### Changed
 - **Handoffs repaired** (ADR-016): every role now receives the work it

@@ -1113,8 +1113,8 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 </div></details>
 
 <h2 id="tests">Test suites</h2>
-<p><code>python -m unittest discover -s tests</code> runs 184 tests across 12 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
-<details><summary>All 12 suites, 184 tests</summary><div>
+<p><code>python -m unittest discover -s tests</code> runs 185 tests across 12 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
+<details><summary>All 12 suites, 185 tests</summary><div>
 <table>
 <tr><th>File</th><th>Tests</th><th>What it verifies</th></tr>
 <tr><td><code>test_gates.py</code></td><td>8</td><td>each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent <code>bounce_to</code>) are rejected</td></tr>
@@ -1125,7 +1125,7 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td><code>test_prototype_gates.py</code></td><td>13</td><td>the interface-signoff and prototype-review gates: required <code>interfaces</code> field, rejection of bad specs, gate order, prompt <code>{interfaces}</code> filling</td></tr>
 <tr><td><code>test_memory_speed.py</code></td><td>17</td><td>streaming (SSE and NDJSON, incl. the agents endpoint) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental <code>stages.jsonl</code> with resume fallback</td></tr>
 <tr><td><code>test_check_shipping_rules.py</code></td><td>10</td><td>the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip</td></tr>
-<tr><td><code>test_handoffs.py</code></td><td>28</td><td>handoffs and prompts (ADR-016): roles see the full design and build, fixes are re-checked, full prompt packs load</td></tr>
+<tr><td><code>test_handoffs.py</code></td><td>29</td><td>handoffs and prompts (ADR-016): roles see the full design and build, fixes are re-checked, full prompt packs load</td></tr>
 <tr><td><code>test_capabilities.py</code></td><td>12</td><td>capability negotiation (ADR-012): the negotiated record, the <code>LEAGUE_CONTEXT_CHARS</code> budget override and minimum, the JSON bounce-back retry before a <code>degraded</code> mark, and explicit context degradation</td></tr>
 <tr><td><code>test_prompt_export.py</code></td><td>19</td><td>the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, <code>--write</code> touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand</td></tr>
 <tr><td><code>test_customization.py</code></td><td>17</td><td>mission-level customization (ADR-014): custom roles and extra orders validate and apply; the owner role is protected; bad keys, empty prompts and empty orders are rejected; an end-to-end run with a custom role and extra orders reaches the adapter with the base orders still embedded</td></tr>
