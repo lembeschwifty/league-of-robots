@@ -668,6 +668,11 @@ class OpenAICompatPort(ModelPort):
         piece = ""
         try:
             piece = chunk["choices"][0]["delta"].get("content") or ""
+            if isinstance(piece, list):
+                # Reasoning models stream typed parts: keep the text, drop
+                # the thinking. No strip here, a chunk may start mid-sentence.
+                piece = "".join(p.get("text") or "" for p in piece
+                                if isinstance(p, dict) and p.get("type") == "text")
         except (KeyError, IndexError, TypeError, AttributeError):
             pass  # role-only or usage-only chunks carry no text
         usage_update = {

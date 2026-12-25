@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 183-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 184-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>

@@ -17,6 +17,10 @@ Dates are YYYY-MM-DD.
 - Removed a rule that appeared twice in the packs of Malfunctioning Eddie (the
   verdict contract) and the Robot Devil (task completion), left over from the
   last pack merge.
+- Live runs crashed on the first reply from a reasoning model such as Mistral
+  Large 4, now Mistral's default: its streamed "thinking" arrives as a list of
+  parts. The harness now keeps the answer and drops the thinking, as it already
+  did for replies that are not streamed.
 
 ### Changed
 - **Handoffs repaired** (ADR-016): every role now receives the work it
