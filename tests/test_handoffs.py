@@ -6,6 +6,7 @@ Run: python -m unittest tests.test_handoffs
 """
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -19,6 +20,9 @@ from league_harness.gates import GateError
 from league_harness.model_ports import DEFAULT_CONTEXT_CHARS
 from league_harness.pipeline import (CONTEXT_DELIVERABLE_CLAMP, Pipeline,
                                      _validate_mission, load_mission)
+
+# Offline: missions here that name no adapter must not reach Claude.
+os.environ["LEAGUE_ADAPTER"] = "mock"
 
 REPO = Path(__file__).resolve().parents[1]
 

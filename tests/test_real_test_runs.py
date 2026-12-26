@@ -18,6 +18,9 @@ from league_harness.test_runner import (ContainerRunner, SandCastleRunner,
                                         TestRunError, find_runner, read_files)
 from tests.test_handoffs import RecordingAdapter, calls, order
 
+# Offline: missions here that name no adapter must not reach Claude.
+os.environ["LEAGUE_ADAPTER"] = "mock"
+
 BUILD = "## File: tool.py\n\n```python\ndef two():\n    return 2\n```\n"
 TESTS = ("Notes.\n\n### File: `test_tool.py`\n```python\nimport tool\n```\n")
 PASS = {"ran": True, "passed": True, "tests": 3, "output": "OK",

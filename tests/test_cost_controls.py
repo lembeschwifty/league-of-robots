@@ -2,6 +2,7 @@
 Run: python -m unittest tests.test_cost_controls"""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,6 +10,9 @@ from pathlib import Path
 from league_harness.adapters import MistralAdapter
 from league_harness.pipeline import (LITE_PIPELINE, PROFILES, Pipeline,
                                      _validate_mission, resolve_stages)
+
+# Offline: missions here that name no adapter must not reach Claude.
+os.environ["LEAGUE_ADAPTER"] = "mock"
 
 
 def make_pipeline(mission: dict, auto_approve: bool = True, **kw):

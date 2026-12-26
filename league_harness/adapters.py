@@ -24,8 +24,8 @@ import threading
 from typing import Any
 
 from .model_ports import (ADAPTER_REGISTRY, AdapterError, ModelPort,
-                          build_port, context_chars, extract_text,
-                          negotiate)
+                          build_port, context_chars, default_adapter,
+                          extract_text, negotiate)
 
 __all__ = ["AdapterError", "OUTPUT_CONTRACT", "OUTPUT_CONTRACT_VERDICT",
            "DEFAULT_MOCK_SUMMARY", "MockAdapter", "StageAdapter",
@@ -89,6 +89,8 @@ class MockAdapter:
     gate the first N times it runs, then passes. Used to demonstrate and
     unit-test the bounce-back routing.
     """
+
+    name = "mock"
 
     def __init__(self, simulate_failures: list[dict[str, Any]] | None = None):
         self.simulate_failures = {f["stage"]: int(f.get("times", 1))
@@ -344,10 +346,11 @@ class MistralAdapter(StageAdapter):
 def build_adapter(config: dict[str, Any]) -> Any:
     """Route a mission spec's "adapter" field to an adapter instance.
 
+    A mission that names none gets the default, Claude (ADR-019).
     Mock needs no key. Every live adapter validates its env-var config
     (fail fast with a clear message) through its port's registry entry.
     """
-    kind = config.get("adapter", "mock")
+    kind = config.get("adapter", default_adapter())
     if kind == "mock":
         adapter = MockAdapter(config.get("simulate_failures", []))
     elif kind not in ADAPTER_REGISTRY:

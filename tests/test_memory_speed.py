@@ -24,6 +24,9 @@ from league_harness.adapters import (OUTPUT_CONTRACT, OUTPUT_CONTRACT_VERDICT,
 from league_harness.model_ports import AdapterError, build_port
 from league_harness.pipeline import Pipeline
 
+# Offline: missions here that name no adapter must not reach Claude.
+os.environ["LEAGUE_ADAPTER"] = "mock"
+
 
 def ok_json(summary="ok", verdict="GO"):
     return json.dumps({"summary": summary, "verdict": verdict, "passed": True,

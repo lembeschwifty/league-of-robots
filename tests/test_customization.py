@@ -6,6 +6,7 @@ orders under "extra_orders". The base roster and orders are never replaced.
 """
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -13,6 +14,9 @@ from pathlib import Path
 from league_harness.agents import (BASE_STANDING_ORDERS, known_roles,
                                    system_prompt, validate_customization)
 from league_harness.pipeline import Pipeline, load_mission
+
+# Offline: missions here that name no adapter must not reach Claude.
+os.environ["LEAGUE_ADAPTER"] = "mock"
 
 
 def human_gate_always(question: str, summary: str) -> bool:

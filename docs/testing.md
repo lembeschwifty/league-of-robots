@@ -12,7 +12,7 @@ code.
 ## How to run the tests
 
 ```bash
-python -m unittest discover -s tests        # all 214 tests, offline, no keys
+python -m unittest discover -s tests        # all 222 tests, offline, no keys
 python -m unittest tests.test_gates -v      # a single suite, verbose
 ```
 
@@ -20,14 +20,14 @@ Nothing here needs an API key or a network connection: unit and integration
 tests run against the deterministic mock adapter or a local stub HTTP
 server, so the full suite runs in CI and on a plane.
 
-## The test suites (214 tests, all passing)
+## The test suites (222 tests, all passing)
 
 The suite is pure standard-library `unittest` (ADR-002): zero dependencies,
 nothing to install, deterministic. Each file targets one layer of the
 harness. Click to expand the full table:
 
 <details>
-<summary><strong>All 13 suites, 214 tests</strong></summary>
+<summary><strong>All 13 suites, 222 tests</strong></summary>
 
 | File | Tests | Layer | What it verifies |
 |---|---|---|---|
@@ -35,7 +35,7 @@ harness. Click to expand the full table:
 | `tests/test_pipeline.py` | 16 | orchestrator | Clean runs complete and write the paper trail (`stages.json`, `decisions.md`, `challenges.md`); a gate failure bounces to its target and recovers; persistent failures block at `max_iterations` instead of shipping; human gates block without sign-off (now at `interface-signoff`, the first owner gate) and pass with it; mission specs are validated (missing fields, duplicate stage names, unknown roles, path traversal in mission names); the CLI `--adapter` override never writes files next to the mission spec (regression); the default pipeline shape is pinned: UAT between QA and release-prep, human gate before the debrief, debrief last, UAT NO-GO bounces to the implementer and recovers, Fry's role registered, the final-gate role is the generic `owner`. |
 | `tests/test_cli_eof.py` | 1 | CLI (subprocess) | Regression from a live run: closed stdin at the human gate (scripted/CI runs) must block with exit code 1 and a clear message, never an EOFError traceback. Runs the real CLI as a subprocess with stdin closed. |
 | `tests/test_cost_controls.py` | 16 | cost controls (ADR-008) | Metering: every stage output carries a `usage` block and `stages.json` ends with a summed `cost` block. Profiles: `lite` resolves and runs; unknown profiles and `stages`+`profile` together are rejected. Context trimming: the most recent output travels verbatim, older stages are summarized under the `context_budget`, tight budgets drop the oldest stages first. Resume: passed stages are reused and excluded from the new-call count, fresh directories start from scratch, the human gate always re-asks. Model tiering: stage- and mission-level `model` reach the adapter. |
-| `tests/test_model_ports.py` | 22 | transport seam (ADR-010) | The 11-adapter registry and its open-source/local designations; fail-fast env config validation at build time; every wire format's request shape, auth and usage parsing exercised against a local stub HTTP server (no network); retry-on-429 with backoff; reasoning-model content normalization; lenient JSON parsing; CLI `--adapter` routing for all 11 names. |
+| `tests/test_model_ports.py` | 35 | transport seam (ADR-010) | The 11-adapter registry and its open-source/local designations; fail-fast env config validation at build time; every wire format's request shape, auth and usage parsing exercised against a local stub HTTP server (no network); retry-on-429 with backoff; reasoning-model content normalization; lenient JSON parsing; CLI `--adapter` routing for all 11 names. |
 | `tests/test_prototype_gates.py` | 13 | prototype-first gates (ADR-009) | The required `interfaces` field and its validation (missing, empty, duplicates, bad values rejected); gate order in both profiles; both owner gates block without approval; the `{interfaces}` prompt placeholder is filled from the spec; the example specs are valid. |
 | `tests/test_memory_speed.py` | 17 | memory & latency (ADR-011) | Streaming: SSE and NDJSON transports assemble text and usage; the output cap (`LEAGUE_MAX_OUTPUT_CHARS`) stops reading mid-stream; the 2s local pre-flight probe fails fast on a dead endpoint. Parallel groups: `parallel_group` stages run concurrently with merged gate failures and shared bounce target, with up-front validation (no human gates in a group, no singletons, one bounce target). Curated context: paper-trail fields are dropped, strings clamped, lists capped, compact prompt serialization. The shorter verdict-role output contract. Incremental `stages.jsonl` paper trail with resume fallback to the jsonl. |
 | `tests/test_handoffs.py` | 33 | handoffs and prompts (ADR-016) | Builder and checkers see the full design and build; a failed gate replays every step between the fix and the check; failures are capped per run; resume ignores a pass on an older build; the goal reaches every stage; full packs load, short mode and the missing-pack fallback work. |
@@ -49,7 +49,7 @@ harness. Click to expand the full table:
 
 ## How the suites are built (and why)
 
-- **Mock-first, no network.** The default `mock` adapter is deterministic and
+- **Mock-first, no network.** The `mock` adapter is deterministic and
   offline; its `simulate_failures` field injects gate failures so
   bounce-back routing is tested without paying for or depending on a live
   model. The live adapters' HTTP behavior is tested against a stub server
@@ -91,6 +91,7 @@ harness. Click to expand the full table:
 | First live mission fixes (2026-12-26) | 187 | A whole small build reaches every reader; plain-sentence decisions no longer crash a run: 2 new tests. |
 | Real test runs (2026-12-26) | 211 | The robots' tests run in a sealed sandbox and decide the gate (ADR-018): 24 new tests. 11 of them need a real sandbox and are skipped by default: 6 run when `SANDCASTLE_HOME` points at a SandCastle checkout, 5 when `LEAGUE_CONTAINER_TESTS=1` is set (Docker or Podman). |
 | Second live mission fixes (2026-12-26) | 214 | Skipped tests are named and never count as passed; release planning sees every open condition; cut lists say so: 3 new tests. |
+| Claude by default (2026-12-26) | 222 | A mission that names no adapter runs on Claude, or stops with a clear message when there is no key (ADR-019). Requests fit current Claude models; cut-off and declined replies are errors. |
 
 ## Live-run validation
 
@@ -115,7 +116,7 @@ models. The harness has been exercised end to end with the Mistral adapter
   caught two real bugs along the way, and stopped correctly at the human
   gate until sign-off.
 - `examples/missions/live-validation.json` is a deliberately tiny
-  lite-profile mission sized for ~$0.01-0.05 of API spend, for validating
+  lite-profile mission that keeps API spend low, for validating
   cost controls, streaming, metering and the pre-flight probe against any
   real backend before committing to a bigger run.
 
@@ -145,7 +146,7 @@ Python 3.10 is excluded from CI (EOL October 2026).
 ---
 
 *Documentation owner: Robot 1-X, League of Robots. Last verified against
-the repo at v0.6.0 + Unreleased (214/214 tests passing, counted per suite
+the repo at v0.6.0 + Unreleased (222/222 tests passing, counted per suite
 in the source; the suite table above, CHANGELOG, ADR-012/013/014 and the
 workflow file checked against the source on 2026-11-29). Feedback: open an
 issue in this repository.*

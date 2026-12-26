@@ -22,7 +22,18 @@ Dates are YYYY-MM-DD.
   default.
   Python projects that use only the standard library.
 
+### Changed
+- **Claude is now the default model for the robots** (ADR-019). A mission that
+  names no adapter runs on Claude (`claude-opus-5-6`) and needs
+  `ANTHROPIC_API_KEY`. Without a key it stops before the first step. The offline
+  demo now needs `--adapter mock`. `LEAGUE_ADAPTER` changes the default on one
+  computer. Every run starts by naming the model it uses.
+
 ### Fixed
+- The Claude adapter works with current Claude models: it no longer sends a
+  temperature, which they reject, and its default is no longer a retired model.
+  Replies can be 64,000 tokens long (was 8,192). A reply that is cut off or
+  declined is reported as an error, and an overloaded service is retried.
 - **A real test run no longer calls skipped tests passed.** The result names the
   system, the Python version and each skipped test with its reason. If every
   test was skipped, the test step fails.

@@ -4,6 +4,7 @@
   "interfaces": [
     "cli"
   ],
+  "adapter": "mock",
   "max_iterations": 3,
   "simulate_failures": [
     {

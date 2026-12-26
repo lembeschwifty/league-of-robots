@@ -18,7 +18,8 @@ instead of burning the remote-endpoint retry budget.
 
 Designations (owner's decision, Nov 2026, extended by ADR-015): ollama,
 openai-compat, openclaw, qwen, deepseek, glm, kimi, huggingface, vllm,
-llamacpp and lmstudio are the open-source / local-model routes.
+llamacpp and lmstudio are the open-source / local-model routes. Claude
+(anthropic) is the default for missions that name no adapter (ADR-019).
 """
 
 from __future__ import annotations
@@ -35,6 +36,15 @@ from typing import Any, Callable
 
 class AdapterError(Exception):
     """Raised when an adapter cannot be resolved or a port fails."""
+
+
+# Used when a mission names no adapter (ADR-019). LEAGUE_ADAPTER changes it
+# for one computer without editing any mission.
+DEFAULT_ADAPTER = "anthropic"
+
+
+def default_adapter() -> str:
+    return os.environ.get("LEAGUE_ADAPTER", "").strip() or DEFAULT_ADAPTER
 
 
 # ---------------------------------------------------------------------------
@@ -90,8 +100,9 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
         "key_env": "ANTHROPIC_API_KEY",
         "model_env": "ANTHROPIC_MODEL",
         "default_base_url": "https://api.anthropic.com/v1",
-        "default_model": "claude-sonnet-4-5",
-        "notes": "Anthropic Messages API (own wire format).",
+        "default_model": "claude-opus-5-6",
+        "notes": "Anthropic Messages API (own wire format). The default "
+                 "adapter for missions that name none.",
     },
     "google": {
         "kind": "google",
@@ -257,6 +268,7 @@ OPEN_SOURCE_LOCAL_ADAPTERS = tuple(
     sorted(n for n, s in ADAPTER_REGISTRY.items() if s["open_source_local"]))
 
 REMOTE_TIMEOUT_SECONDS = 240
+RETRY_STATUSES = (429, 500, 502, 503, 529)  # 529: Claude is overloaded
 LOCAL_TIMEOUT_SECONDS = 30  # a silent local endpoint fails fast, not in minutes
 
 PREFLIGHT_TIMEOUT_SECONDS = 2  # local pre-flight probe (ADR-011)
@@ -382,7 +394,7 @@ class Pacer:
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
                     return json.load(resp)
             except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503):
+                if e.code in RETRY_STATUSES:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise AdapterError(
@@ -419,7 +431,7 @@ class Pacer:
                 resp = urllib.request.urlopen(req, timeout=timeout)
                 break
             except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503):
+                if e.code in RETRY_STATUSES:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise AdapterError(
@@ -576,7 +588,8 @@ class ModelPort:
             raise AdapterError(
                 f"Adapter {self.name!r} needs {spec['key_env']} set for "
                 f"remote endpoint {base_url!r}. Env-var keys only; never "
-                "paste tokens into mission specs or chat.")
+                "paste tokens into mission specs or chat. For a free offline "
+                "dry run, use --adapter mock.")
         # OpenClaw's gateway routes to the configured agent, so it needs no
         # model; every other live port does (fail fast, not mid-pipeline).
         if spec.get("model_required", True) and spec["kind"] != "mock" \
@@ -740,8 +753,22 @@ class MistralAgentsPort(OpenAICompatPort):
                        cfg["model"]))
 
 
+# The output limit covers Claude's thinking as well as the answer. Requests
+# that do not stream stay lower, so they finish within the timeout.
+ANTHROPIC_MAX_TOKENS = 64000
+ANTHROPIC_MAX_TOKENS_NO_STREAM = 16000
+
+# Models whose declined requests the API can re-run on another Claude model.
+ANTHROPIC_FALLBACK_MODELS = ("claude-opus-5", "claude-fable-5",
+                             "claude-sonnet-5-5", "claude-sonnet-5-6")
+ANTHROPIC_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
 class AnthropicPort(ModelPort):
-    """Anthropic Messages API (own wire format)."""
+    """Anthropic Messages API (own wire format).
+
+    No temperature is sent: current Claude models reject it.
+    """
 
     kind = "anthropic"
 
@@ -751,16 +778,19 @@ class AnthropicPort(ModelPort):
         self._preflight(cfg["base_url"])
         body = {
             "model": cfg["model"],
-            "max_tokens": 8192,
+            "max_tokens": (ANTHROPIC_MAX_TOKENS if streaming_enabled()
+                           else ANTHROPIC_MAX_TOKENS_NO_STREAM),
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_prompt}],
-            "temperature": 0.2,
         }
         headers = {
             "Content-Type": "application/json",
             "x-api-key": cfg["api_key"],
             "anthropic-version": "2023-06-01",
         }
+        if cfg["model"].startswith(ANTHROPIC_FALLBACK_MODELS):
+            body["fallbacks"] = "default"
+            headers["anthropic-beta"] = ANTHROPIC_FALLBACK_BETA
         url = f"{cfg['base_url']}/messages"
         label = f"adapter {self.name!r}"
         if streaming_enabled():
@@ -768,6 +798,7 @@ class AnthropicPort(ModelPort):
             text, usage = self.pacer.post_stream(
                 url, body, headers, timeout=_timeout_for(cfg["base_url"]),
                 label=label, sse=True, extract=self._stream_extract)
+            self._check_stop(usage.get("stop_reason"))
             return (text,
                     _usage(usage.get("input_tokens"),
                             usage.get("output_tokens"), cfg["model"]))
@@ -780,26 +811,43 @@ class AnthropicPort(ModelPort):
         except (KeyError, TypeError) as e:
             raise AdapterError(
                 f"Unexpected {self.name} response shape: {e}") from e
+        self._check_stop(payload.get("stop_reason"))
         text = "\n".join(p.get("text", "") for p in parts
                          if isinstance(p, dict) and p.get("type") == "text").strip()
         return (text,
                 _usage(usage.get("input_tokens"), usage.get("output_tokens"),
                        cfg["model"]))
 
+    def _check_stop(self, reason: str | None) -> None:
+        """An unfinished or declined reply is an error, never an answer."""
+        if reason == "refusal":
+            raise AdapterError(
+                f"adapter {self.name!r}: Claude declined this request.")
+        if reason == "max_tokens":
+            raise AdapterError(
+                f"adapter {self.name!r}: the reply was cut off at the output "
+                "limit. Split the stage into smaller ones.")
+
     @staticmethod
     def _stream_extract(event: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-        """Anthropic SSE event -> (text piece, usage update)."""
+        """Anthropic SSE event -> (text piece, usage and stop reason update)."""
+        if event.get("type") == "error":
+            err = event.get("error") or {}
+            raise AdapterError(
+                f"Claude stopped mid-reply: {err.get('type')}: {err.get('message')}")
         piece = ""
         if event.get("type") == "content_block_delta":
             piece = (event.get("delta") or {}).get("text") or ""
         usage_update: dict[str, Any] = {}
         if event.get("type") in ("message_start", "message_delta"):
             u = (event.get("message") or {}).get("usage") or event.get("usage") or {}
-            if u:
-                usage_update = {
-                    "input_tokens": u.get("input_tokens"),
-                    "output_tokens": u.get("output_tokens"),
-                }
+            # message_delta may carry only the output count: a missing field
+            # must not erase the input count from message_start.
+            usage_update = {k: u[k] for k in ("input_tokens", "output_tokens")
+                            if u.get(k) is not None}
+            reason = (event.get("delta") or {}).get("stop_reason")
+            if reason:
+                usage_update["stop_reason"] = reason
         return piece, usage_update
 
 

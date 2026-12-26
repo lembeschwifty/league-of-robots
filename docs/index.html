@@ -194,12 +194,12 @@
 <table>
 <tr><th>Setting</th><th>Default</th><th>Notes</th></tr>
 <tr><td><code>max_iterations</code></td><td>3</td><td>how many times one gate may fail in a run before the mission blocks</td></tr>
-<tr><td><code>adapter</code></td><td><code>mock</code></td><td>offline, deterministic; or any live backend (see <a href="#adapters">adapters</a>)</td></tr>
+<tr><td><code>adapter</code></td><td><code>anthropic</code></td><td>Claude, needs <code>ANTHROPIC_API_KEY</code>; <code>LEAGUE_ADAPTER</code> changes the default, <code>mock</code> is the offline demo (see <a href="#adapters">adapters</a>)</td></tr>
 <tr><td><code>profile</code></td><td><code>full</code></td><td><code>lite</code> for small missions (11 stages)</td></tr>
 <tr><td><code>run_tests</code></td><td><code>false</code></td><td><code>true</code> runs the robots' unittest files for real, in a sealed sandbox (needs SandCastle on Linux, or Docker or Podman; Python, standard library only)</td></tr>
 <tr><td><code>context_budget</code></td><td>4000 chars</td><td>context given to a stage: recent output verbatim, older stages as summaries</td></tr>
 <tr><td>stage <code>model</code> / mission <code>model</code></td><td>none</td><td>per-stage model tiering, passed to any live adapter's port</td></tr>
-<tr><td><code>MISTRAL_MODEL</code></td><td><code>mistral-large-latest</code></td><td>fallback when no model is set</td></tr>
+<tr><td><code>ANTHROPIC_MODEL</code></td><td><code>claude-opus-5-6</code></td><td>fallback when no model is set</td></tr>
 <tr><td>API pacing</td><td>1 request / second minimum</td><td>429/5xx and socket timeouts retried with backoff</td></tr>
 </table>
 <h2 id="custom">Customizing the team</h2>
@@ -233,7 +233,7 @@
      "gate": {"type": "human", "prompt": "Release the mission deliverables?"}}
   ]
 }</code></pre>
-<p>The runnable version ships at <code>examples/missions/custom-role-mission.json</code> (offline demo mode runs it without keys).</p>
+<p>The runnable version ships at <code>examples/missions/custom-role-mission.json</code> (<code>--adapter mock</code> runs it without keys).</p>
 
 <h2 id="pipeline">The default pipeline, stage by stage</h2>
 <p>A mission is a small JSON file: a <code>name</code>, a plain-language <code>description</code>, the target <code>interfaces</code> (<code>ui</code> and/or <code>cli</code>), and optionally a retry budget (<code>max_iterations</code>, default 3), an <code>adapter</code>, a <code>profile</code> (or a custom <code>stages</code> list — never both). Omit <code>stages</code> and <code>profile</code> and this 14-stage pipeline runs:</p>
@@ -1024,10 +1024,10 @@ test, attempt 2:  verdict=GO     findings=[]
 
 <details><summary>Every adapter and its configuration</summary><div>
 <ul>
-  <li><code>mock</code> (default): deterministic, offline, zero keys; <code>simulate_failures</code> injects gate failures to test routing. Suitable for CI.</li>
+  <li><code>mock</code>: deterministic, offline, zero keys; <code>simulate_failures</code> injects gate failures to test routing. Suitable for CI.</li>
   <li><code>mistral</code>: calls api.mistral.ai. Config: <code>MISTRAL_API_KEY</code> (required), <code>MISTRAL_MODEL</code> (default <code>mistral-large-latest</code>), <code>MISTRAL_BASE_URL</code>.</li>
   <li><code>mistral-agents</code>: the Mistral Agents API (ADR-015) — the wire behind the official <code>mistralai</code> SDK's <code>client.agents.complete()</code>: <code>POST /v1/agents/completions</code> with <code>agent_id</code> + messages. The agent's instructions, tools and connectors live on the agent (console.mistral.ai or the Agents API). Config: <code>MISTRAL_API_KEY</code> (required), <code>MISTRAL_AGENT_ID</code> (required), <code>MISTRAL_BASE_URL</code>.</li>
-  <li><code>anthropic</code>: Anthropic Messages API. Config: <code>ANTHROPIC_API_KEY</code>, <code>ANTHROPIC_MODEL</code> (default <code>claude-sonnet-4-5</code>), <code>ANTHROPIC_BASE_URL</code>.</li>
+  <li><code>anthropic</code> (default, ADR-019): Anthropic Messages API. Config: <code>ANTHROPIC_API_KEY</code>, <code>ANTHROPIC_MODEL</code> (default <code>claude-opus-5-6</code>), <code>ANTHROPIC_BASE_URL</code>.</li>
   <li><code>google</code>: Gemini generateContent. Config: <code>GEMINI_API_KEY</code>, <code>GOOGLE_MODEL</code> (default <code>gemini-2.5-flash</code>), <code>GOOGLE_BASE_URL</code>.</li>
   <li><code>huggingface</code> (<em>open-source model</em>): Hugging Face Inference Providers router (<code>router.huggingface.co/v1</code>, ADR-015) — the endpoint <code>huggingface_hub</code>'s <code>InferenceClient</code> and smolagents' <code>InferenceClientModel</code> call. Models are Hub ids, optionally with a provider suffix. Config: <code>HF_TOKEN</code> (required, free tier works), <code>HF_MODEL</code> (default <code>Qwen/Qwen3-32B</code>), <code>HF_BASE_URL</code>.</li>
   <li><code>ollama</code> (<em>open-source / local</em>): Ollama's native <code>/api/chat</code>, localhost by default, no key. Config: <code>OLLAMA_URL</code>, <code>OLLAMA_MODEL</code>.</li>
@@ -1069,7 +1069,7 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <ul>
   <li><strong>Metering:</strong> every stage output carries a <code>usage</code> block (<code>input_tokens</code>, <code>output_tokens</code>, <code>model</code>); <code>stages.json</code> ends with a summed <code>cost</code> block, and the CLI prints <code>cost: N LLM calls, X input tokens, Y output tokens</code> after every run. The debrief reads it from data, not estimates.</li>
   <li><strong>Lite profile:</strong> <code>"profile": "lite"</code> runs an 11-stage bench for small missions (review absorbs the security checklist, QA absorbs UAT and release checks); every quality verdict still gates before your sign-off.</li>
-  <li><strong>Model tiering:</strong> a stage (or the whole mission) can set <code>"model"</code>, so routine stages run on a cheap model and judgment stages on a strong one. <code>MISTRAL_MODEL</code> stays the fallback.</li>
+  <li><strong>Model tiering:</strong> a stage (or the whole mission) can set <code>"model"</code>, so routine stages run on a cheap model and judgment stages on a strong one. <code>ANTHROPIC_MODEL</code> stays the fallback.</li>
   <li><strong>Context trimming:</strong> only the most recent stage output travels verbatim; earlier stages travel as summaries within a <code>context_budget</code> (default 4000 chars), so input tokens no longer grow with pipeline length.</li>
   <li><strong>Resume:</strong> <code>--resume</code> reuses stages that already passed their gate and replays from the first unfinished stage; resumed stages don't count as new LLM calls, and your sign-off is never carried over — the final gate always re-asks.</li>
 </ul>
@@ -1110,20 +1110,21 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td>ADR-016</td><td>Full handoffs between roles, every step between a fix and its check re-run, and full prompt packs at runtime</td></tr>
 <tr><td>ADR-017</td><td>The High Council closes every completed mission with model and package recommendations for the next one</td></tr>
 <tr><td>ADR-018</td><td>The harness can run the robots' tests for real, in a sealed sandbox, and that result decides the test gate</td></tr>
+<tr><td>ADR-019</td><td>Claude answers for the robots when a mission names no adapter; without a key the run stops instead of faking it</td></tr>
 </table>
 <p>Full context, options and consequences in <a href="https://github.com/lembeschwifty/league-of-robots/blob/main/docs/architecture.md">docs/architecture.md</a>.</p>
 </div></details>
 
 <h2 id="tests">Test suites</h2>
-<p><code>python -m unittest discover -s tests</code> runs 214 tests across 13 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
-<details><summary>All 13 suites, 214 tests</summary><div>
+<p><code>python -m unittest discover -s tests</code> runs 222 tests across 13 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
+<details><summary>All 13 suites, 222 tests</summary><div>
 <table>
 <tr><th>File</th><th>Tests</th><th>What it verifies</th></tr>
 <tr><td><code>test_gates.py</code></td><td>8</td><td>each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent <code>bounce_to</code>) are rejected</td></tr>
 <tr><td><code>test_pipeline.py</code></td><td>16</td><td>clean runs complete; state files are written; gate failures bounce back and recover; persistent failures block at <code>max_iterations</code>; human gate blocks without sign-off and passes with it; mission specs are validated (duplicate stages, path traversal in names); <code>--adapter</code> never writes files next to the spec; the default pipeline shape (UAT between QA and release prep, human gate before the debrief, debrief last); the UAT gate bounces to the implementer and recovers; Fry's role is registered; the debrief only runs after sign-off and is recorded; the default pipeline ends with the generic <code>owner</code> role at the human gate</td></tr>
 <tr><td><code>test_cli_eof.py</code></td><td>1</td><td>regression: closed stdin at the human gate blocks with exit code 1 and a clear message, no traceback (found in a live run)</td></tr>
 <tr><td><code>test_cost_controls.py</code></td><td>16</td><td>metering: every stage output carries <code>usage</code> and <code>stages.json</code> ends with a summed <code>cost</code> block; profiles: <code>lite</code> resolves and runs, unknown profiles and <code>stages</code>+<code>profile</code> together are rejected; context trimming: recent output verbatim, older stages summarized under the budget, tight budgets drop older stages; resume: passed stages are reused and don't count as new calls, fresh dirs start from scratch, the human gate always re-asks; model tiering: stage and mission <code>model</code> reach the adapter</td></tr>
-<tr><td><code>test_model_ports.py</code></td><td>27</td><td>the 16-adapter registry, the Mistral Agents API and local-preset wires (incl. agent-id requirement), open-source/local designations, fail-fast config validation, every wire format's request shape/auth/usage against a local stub server, retry-on-429, content normalization, lenient JSON parsing, CLI adapter routing</td></tr>
+<tr><td><code>test_model_ports.py</code></td><td>35</td><td>the 16-adapter registry, the Mistral Agents API and local-preset wires (incl. agent-id requirement), open-source/local designations, fail-fast config validation, every wire format's request shape/auth/usage against a local stub server, retry-on-429, content normalization, lenient JSON parsing, CLI adapter routing</td></tr>
 <tr><td><code>test_prototype_gates.py</code></td><td>13</td><td>the interface-signoff and prototype-review gates: required <code>interfaces</code> field, rejection of bad specs, gate order, prompt <code>{interfaces}</code> filling</td></tr>
 <tr><td><code>test_memory_speed.py</code></td><td>17</td><td>streaming (SSE and NDJSON, incl. the agents endpoint) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental <code>stages.jsonl</code> with resume fallback</td></tr>
 <tr><td><code>test_check_shipping_rules.py</code></td><td>10</td><td>the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip</td></tr>

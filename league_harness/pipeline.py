@@ -323,7 +323,7 @@ class Pipeline:
         self.adapter = build_adapter(mission)
         # Real test runs (ADR-018). A mock mission delivers no code to run.
         self.test_runner = None
-        if mission.get("run_tests") and mission.get("adapter", "mock") != "mock":
+        if mission.get("run_tests") and self.adapter.name != "mock":
             self.test_runner = find_runner()
         self.max_iterations = int(mission.get("max_iterations", 3))
         self.context_budget = int(mission.get("context_budget", DEFAULT_CONTEXT_BUDGET))

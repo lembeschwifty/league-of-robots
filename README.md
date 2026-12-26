@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 214-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 222-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -49,7 +49,7 @@ Open a terminal in this folder and run:
 
 ```bash
 # Watch a full run, offline, no accounts or keys needed
-python -m league_harness.cli run examples/missions/example-mission.json
+python -m league_harness.cli run examples/missions/example-mission.json --adapter mock
 
 # Use your own task: copy that file, change "description", run it again
 ```
@@ -66,23 +66,25 @@ During the run, the program pauses at the final gate. Type `APPROVE` to finish, 
 
 **A blocked run:** `--resume` continues it without repeating steps that already passed.
 
-**Connecting a real AI model (optional):** offline demo mode is the default. To have a real Mistral AI model do the thinking:
+**Real work runs on Claude by default.** A mission that names no model runs on Claude (`claude-opus-5-6`). It needs an API key from the [Claude Console](https://platform.claude.com/keys/api-keys), which bills per use, separately from a Claude subscription:
 
 ```bash
-export MISTRAL_API_KEY=your-key-here        # from console.mistral.ai
-python -m league_harness.cli run examples/missions/example-mission.json --adapter mistral
+export ANTHROPIC_API_KEY=your-key-here
+python -m league_harness.cli run examples/missions/example-mission.json
 ```
 
-The program deliberately spaces out its API calls and waits politely when the service asks it to slow down. Optional settings: `MISTRAL_MODEL` and `MISTRAL_BASE_URL`.
+Without a key the run stops before the first step and says so. It never falls back to demo answers. The first line of each run names the model. To use another provider, add `--adapter <name>`, or set `LEAGUE_ADAPTER` to change the default on your computer (`LEAGUE_ADAPTER=mock` for demo mode).
+
+The program deliberately spaces out its API calls and waits politely when the service asks it to slow down. Optional settings: `ANTHROPIC_MODEL` (for example `claude-sonnet-5-6`, at half the price) and `ANTHROPIC_BASE_URL`.
 
 **It works with many AI providers.** The same team runs on 16 backends — you switch with one flag (`--adapter <name>`) and never change your mission file. Full configuration for each is on the [GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#adapters):
 
 | Adapter flag | Provider | Environment variables (model is optional; each has a sensible default) | What you need |
 |---|---|---|---|
-| `mock` | Offline demo mode (default) | none | Nothing. No key, no account, no network. |
+| `mock` | Offline demo mode | none | Nothing. No key, no account, no network. |
 | `mistral` | Mistral AI | `MISTRAL_API_KEY` (required) · `MISTRAL_MODEL` · `MISTRAL_BASE_URL` | A Mistral API key, from console.mistral.ai |
 | `mistral-agents` | Mistral Agents API (agents with tools/connectors — the surface of the official `mistralai` SDK's `client.agents.complete()`) | `MISTRAL_API_KEY` (required) · `MISTRAL_AGENT_ID` (required) · `MISTRAL_BASE_URL` | A Mistral API key plus an agent id, from console.mistral.ai |
-| `anthropic` | Anthropic (Claude) | `ANTHROPIC_API_KEY` (required) · `ANTHROPIC_MODEL` · `ANTHROPIC_BASE_URL` | An Anthropic API key |
+| `anthropic` | Anthropic (Claude), the default | `ANTHROPIC_API_KEY` (required) · `ANTHROPIC_MODEL` · `ANTHROPIC_BASE_URL` | An Anthropic API key, from the Claude Console |
 | `google` | Google (Gemini) | `GEMINI_API_KEY` (required) · `GOOGLE_MODEL` · `GOOGLE_BASE_URL` | A Google Gemini API key |
 | `huggingface` | Hugging Face Inference Providers (open-weight models — the endpoint `huggingface_hub`'s `InferenceClient` and smolagents use) | `HF_TOKEN` (required) · `HF_MODEL` · `HF_BASE_URL` | An HF token (free tier works); models are Hub ids like `Qwen/Qwen3-32B` |
 | `openai-compat` | Any OpenAI-compatible endpoint: OpenAI, vLLM, llama.cpp, LM Studio, OpenRouter | `OPENAI_BASE_URL` (required) · `OPENAI_API_KEY` (only for remote endpoints) · `OPENAI_MODEL` | The endpoint's base URL; its key if it needs one |
@@ -98,7 +100,7 @@ The program deliberately spaces out its API calls and waits politely when the se
 
 That includes free local models: with Ollama, vLLM, llama.cpp or LM Studio (all named adapters), the whole team runs on your own machine at no cost, with no data leaving it.
 
-If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-sonnet-4-5`, `gemini-2.5-flash`, `Qwen/Qwen3-32B` (Hugging Face), `qwen-max`, `deepseek-chat`, `glm-5.3-flash`, or `kimi-k3`. For Ollama, vLLM, llama.cpp and LM Studio you must tell it which local model is served (`OLLAMA_MODEL`, `VLLM_MODEL`, `LLAMACPP_MODEL`, `LMSTUDIO_MODEL`, or the mission's `model` field); for `mistral-agents` you must set the agent id (`MISTRAL_AGENT_ID`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
+If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-opus-5-6`, `gemini-2.5-flash`, `Qwen/Qwen3-32B` (Hugging Face), `qwen-max`, `deepseek-chat`, `glm-5.3-flash`, or `kimi-k3`. For Ollama, vLLM, llama.cpp and LM Studio you must tell it which local model is served (`OLLAMA_MODEL`, `VLLM_MODEL`, `LLAMACPP_MODEL`, `LMSTUDIO_MODEL`, or the mission's `model` field); for `mistral-agents` you must set the agent id (`MISTRAL_AGENT_ID`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
 
 **The team:**
 
