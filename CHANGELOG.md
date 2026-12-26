@@ -23,6 +23,13 @@ Dates are YYYY-MM-DD.
   did for replies that are not streamed.
 - Malfunctioning Eddie (QA) now receives the test code in full. He was asked to
   judge quality with only a summary of the tests.
+- Complete work reaches the next robots. The first live mission cut a small
+  tool's build at 16,000 characters, so the tester and reviewers never saw its
+  README or all of its tests. The limit is now 40,000 per work product, and the
+  default context budget went from 60,000 to 160,000 characters to hold it. If
+  your model has a small context window, set `LEAGUE_CONTEXT_CHARS=60000`.
+- A robot that wrote its decisions or challenges as plain sentences crashed
+  the run. They are now recorded as written.
 
 ### Changed
 - **Handoffs repaired** (ADR-016): every role now receives the work it

@@ -16,6 +16,7 @@ from league_harness.agents import (BASE_STANDING_ORDERS, HARNESS_NOTE,
                                    PROMPTS_DIR, ROLE_PACKS, ROLES, load_pack,
                                    prompt_record, system_prompt)
 from league_harness.gates import GateError
+from league_harness.model_ports import DEFAULT_CONTEXT_CHARS
 from league_harness.pipeline import (CONTEXT_DELIVERABLE_CLAMP, Pipeline,
                                      _validate_mission, load_mission)
 
@@ -225,6 +226,24 @@ class TestResumeFreshness(unittest.TestCase):
         p = self._resume([("build", "v1", True), ("test", "", True),
                           ("build", "v2", True)])
         self.assertEqual(order(p), ["test", "ship"])
+
+    def test_a_whole_small_build_reaches_every_reader(self):
+        """A 28,000-character build was cut in the first live mission. QA gets
+        the design, the build and the tests, so three must fit together."""
+        work = "x" * 28000
+        self.assertEqual(Pipeline._clamp_output({"deliverable": work}),
+                         {"deliverable": work})
+        self.assertLess(3 * CONTEXT_DELIVERABLE_CLAMP, DEFAULT_CONTEXT_CHARS)
+
+    def test_plain_sentences_in_the_paper_trail_are_kept(self):
+        _, p = run()
+        p._record_paper_trail({"decisions": ["Ship it as one file."],
+                               "challenges": "Why not two files?"})
+        run_dir = Path(p.state.run_dir)
+        self.assertIn("- **Decision**: Ship it as one file.",
+                      (run_dir / "decisions.md").read_text(encoding="utf-8"))
+        self.assertIn("- **Question**: Why not two files?",
+                      (run_dir / "challenges.md").read_text(encoding="utf-8"))
 
 
 class TestPromptPacks(unittest.TestCase):

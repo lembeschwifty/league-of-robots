@@ -35,8 +35,8 @@ DEFAULT_CONTEXT_BUDGET = 4000
 CONTEXT_STRING_CLAMP = 4000     # max chars for any single string field
 CONTEXT_LIST_ITEMS = 10         # max list items carried in context
 # The work product gets more room than other fields: up to three travel in
-# one prompt, which still fits the default negotiated budget (60000 chars).
-CONTEXT_DELIVERABLE_CLAMP = 16000
+# one prompt, which still fits the default negotiated budget (160000 chars).
+CONTEXT_DELIVERABLE_CLAMP = 40000
 
 # Handoffs (ADR-016): whose latest output a role must see in full, besides
 # the most recent stage and its own previous attempt. Roles not listed here
@@ -617,12 +617,20 @@ class Pipeline:
                 clamped[key] = value
         return clamped
 
+    @staticmethod
+    def _entries(output: dict[str, Any], field: str, main: str) -> list[dict[str, Any]]:
+        """The entries of a paper-trail field. Models sometimes send plain
+        sentences instead of objects; those are kept under the main key."""
+        value = output.get(field) or []
+        items = value if isinstance(value, list) else [value]
+        return [i if isinstance(i, dict) else {main: str(i)} for i in items]
+
     def _record_paper_trail(self, output: dict[str, Any]) -> None:
-        for d in output.get("decisions", []):
+        for d in self._entries(output, "decisions", "decision"):
             self.state.record_decision(
                 d.get("id", "?"), d.get("context", ""), d.get("options", ""),
                 d.get("decision", ""), d.get("consequences", ""))
-        for c in output.get("challenges", []):
+        for c in self._entries(output, "challenges", "question"):
             self.state.record_challenge(
                 c.get("challenger", "?"), c.get("challenged", "?"),
                 c.get("question", ""), c.get("answer", ""), c.get("outcome", ""))
