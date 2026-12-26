@@ -1,19 +1,21 @@
 """Real test runs (ADR-018): the harness runs the robots' tests in a sealed
-container, and the real result decides the test gate.
+sandbox, and the real result decides the test gate.
 
 Run: python -m unittest tests.test_real_test_runs
-The container tests need Docker or Podman: set LEAGUE_CONTAINER_TESTS=1.
+The last tests need a real sandbox. Set SANDCASTLE_HOME to a SandCastle
+checkout, or LEAGUE_CONTAINER_TESTS=1 to use Docker or Podman.
 """
 
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
 from league_harness.pipeline import Pipeline, _validate_mission
-from league_harness.test_runner import (ContainerRunner, TestRunError,
-                                        read_files)
+from league_harness.test_runner import (ContainerRunner, SandCastleRunner,
+                                        TestRunError, find_runner, read_files)
 from tests.test_handoffs import RecordingAdapter, calls, order
 
 BUILD = "## File: tool.py\n\n```python\ndef two():\n    return 2\n```\n"
@@ -101,7 +103,7 @@ class TestGate(unittest.TestCase):
         self.assertEqual((result["status"], result["stage"]), ("blocked", "test"))
         self.assertIn("## File: path/name.py", p.outputs["test"]["findings"][0])
 
-    def test_a_broken_container_is_reported_but_not_blamed_on_the_code(self):
+    def test_a_broken_sandbox_is_reported_but_not_blamed_on_the_code(self):
         result, _, asked = mission(BROKEN)
         self.assertEqual(result["status"], "complete")
         self.assertIn("Real test run: The tests could not be run.", asked[-1])
@@ -123,7 +125,7 @@ class TestGate(unittest.TestCase):
 class TestResults(unittest.TestCase):
     def outcome(self, code, output):
         runner = ContainerRunner()
-        with mock.patch.object(runner, "_container", return_value=(code, output)):
+        with mock.patch.object(runner, "_start", return_value=(code, output)):
             return runner.run({"test_a.py": "x"})
 
     def test_a_pass_needs_a_clean_exit_and_at_least_one_test(self):
@@ -137,19 +139,32 @@ class TestResults(unittest.TestCase):
                 result = self.outcome(code, output)
                 self.assertEqual((result["ran"], result["passed"]), (ran, passed))
 
+    def test_sandcastle_comes_first_where_it_can_run(self):
+        def pick(system, home=None, on_path=()):
+            env = {"SANDCASTLE_HOME": home} if home else {}
+            with mock.patch.dict(os.environ, env), \
+                    mock.patch("platform.system", return_value=system), \
+                    mock.patch("shutil.which",
+                               lambda n: f"/bin/{n}" if n in on_path else None):
+                if not home:
+                    os.environ.pop("SANDCASTLE_HOME", None)
+                return find_runner()
+        self.assertEqual(pick("Linux", home="/sc").home, "/sc")
+        self.assertEqual(pick("Linux", on_path=("sandcastle", "docker")).command,
+                         ["/bin/sandcastle"])
+        self.assertEqual(pick("Linux", on_path=("docker",)).engine, "/bin/docker")
+        # SandCastle has no Windows sandbox yet, so a container is used there.
+        self.assertEqual(pick("Windows", "/sc", ("sandcastle", "podman")).engine,
+                         "/bin/podman")
+
     def test_missing_container_software_stops_the_mission_first(self):
         with mock.patch("shutil.which", return_value=None):
             with self.assertRaisesRegex(TestRunError, "Docker or Podman"):
                 ContainerRunner().check()
 
 
-@unittest.skipUnless(os.environ.get("LEAGUE_CONTAINER_TESTS"),
-                     "set LEAGUE_CONTAINER_TESTS=1 to use a real container")
-class TestInAContainer(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.runner = ContainerRunner()
-        cls.runner.check()
+class SandboxChecks:
+    """The same checks for every real sandbox."""
 
     def body(self, code):
         return self.runner.run({"test_x.py": (
@@ -162,20 +177,59 @@ class TestInAContainer(unittest.TestCase):
         self.assertEqual((failed["ran"], failed["passed"]), (True, False))
         self.assertIn("1 != 2", failed["output"])
 
-    def test_the_container_is_sealed(self):
+    def test_no_network_and_no_way_to_change_the_system(self):
         for attempt in ("socket.create_connection(('1.1.1.1', 53), 3)",
-                        "open('/etc/league', 'w')", "os.setuid(0)"):
+                        "open('/etc/league', 'w')", "open('/usr/league', 'w')"):
             with self.subTest(attempt=attempt):
                 self.assertTrue(self.body(
                     f"self.assertRaises(OSError, lambda: {attempt})")["passed"])
 
-    def test_endless_code_is_stopped_and_cleaned_up(self):
-        with mock.patch("league_harness.test_runner._SCRIPT",
+    def test_the_owners_files_are_out_of_reach(self):
+        with tempfile.NamedTemporaryFile(dir=os.path.expanduser("~")) as private:
+            for path in (private.name, __file__):
+                with self.subTest(path=path):
+                    self.assertTrue(self.body(
+                        f"self.assertFalse(os.path.exists({path!r}))")["passed"])
+
+    def test_endless_code_is_stopped(self):
+        with mock.patch("league_harness.test_runner._TEST",
                         "timeout 2 sleep 60; exit $?"):
             self.assertIn("did not finish", self.body("pass")["summary"])
+
+
+@unittest.skipUnless(os.environ.get("LEAGUE_CONTAINER_TESTS"),
+                     "set LEAGUE_CONTAINER_TESTS=1 to use a real container")
+class TestInAContainer(SandboxChecks, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = ContainerRunner()
+        cls.runner.check()
+
+    def test_no_container_is_left_behind(self):
+        self.body("pass")
         left = subprocess.run([self.runner.engine, "ps", "-aq", "--filter",
                                "name=league-test-"], capture_output=True, text=True)
         self.assertEqual(left.stdout, "")
+
+
+@unittest.skipUnless(os.environ.get("SANDCASTLE_HOME"),
+                     "set SANDCASTLE_HOME to a SandCastle checkout")
+class TestInSandCastle(SandboxChecks, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = find_runner()
+        cls.runner.check()
+
+    def test_a_sandbox_that_hangs_is_killed_with_everything_in_it(self):
+        with mock.patch("league_harness.test_runner._TEST", "sleep 98.7"), \
+                mock.patch("league_harness.test_runner.TEST_SECONDS", -58):
+            self.assertFalse(self.body("pass")["ran"])
+        time.sleep(0.5)
+        self.assertEqual(subprocess.run(["pgrep", "-f", "sleep 98.7"]).returncode, 1)
+
+    def test_a_refused_run_stops_the_mission_first(self):
+        with self.assertRaisesRegex(TestRunError, "SandCastle could not start"):
+            SandCastleRunner(["false"]).check()
 
 
 if __name__ == "__main__":

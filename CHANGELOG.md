@@ -17,8 +17,9 @@ Dates are YYYY-MM-DD.
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
   harness runs the builder's and Tinny Tim's unittest files after the test
   step. The real result decides the gate, and every later robot and the
-  mission owner see it. The code runs in a throwaway container with no network
-  and no access to your files, so this needs Docker or Podman. Off by default.
+  mission owner see it. The code runs in a sandbox with no network and no access
+  to your files: SandCastle on Linux, otherwise Docker or Podman. Off by
+  default.
   Python projects that use only the standard library.
 
 ### Fixed

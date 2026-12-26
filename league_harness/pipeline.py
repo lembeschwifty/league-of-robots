@@ -27,7 +27,7 @@ from .agents import (prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
 from .gates import evaluate_gate, GateError, validate_gates
 from .state import MissionState
-from .test_runner import (FILE_FORMAT, TESTER_NOTE, ContainerRunner,
+from .test_runner import (FILE_FORMAT, TESTER_NOTE, find_runner,
                           read_files)
 
 DEFAULT_CONTEXT_BUDGET = 4000
@@ -323,7 +323,7 @@ class Pipeline:
         # Real test runs (ADR-018). A mock mission delivers no code to run.
         self.test_runner = None
         if mission.get("run_tests") and mission.get("adapter", "mock") != "mock":
-            self.test_runner = ContainerRunner()
+            self.test_runner = find_runner()
         self.max_iterations = int(mission.get("max_iterations", 3))
         self.context_budget = int(mission.get("context_budget", DEFAULT_CONTEXT_BUDGET))
         self.state = MissionState(mission["name"], run_dir)
@@ -584,7 +584,7 @@ class Pipeline:
             result = self.test_runner.run({**tests, **build})
             if result["ran"]:
                 out["tests_passed"] = result["passed"]
-            # Otherwise the container failed, not the code. The prediction
+            # Otherwise the sandbox failed, not the code. The prediction
             # stands, and the owner reads at sign-off that nothing was run.
         else:
             out["tests_passed"] = False

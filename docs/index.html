@@ -196,7 +196,7 @@
 <tr><td><code>max_iterations</code></td><td>3</td><td>how many times one gate may fail in a run before the mission blocks</td></tr>
 <tr><td><code>adapter</code></td><td><code>mock</code></td><td>offline, deterministic; or any live backend (see <a href="#adapters">adapters</a>)</td></tr>
 <tr><td><code>profile</code></td><td><code>full</code></td><td><code>lite</code> for small missions (11 stages)</td></tr>
-<tr><td><code>run_tests</code></td><td><code>false</code></td><td><code>true</code> runs the robots' unittest files for real, in a sealed container (needs Docker or Podman; Python, standard library only)</td></tr>
+<tr><td><code>run_tests</code></td><td><code>false</code></td><td><code>true</code> runs the robots' unittest files for real, in a sealed sandbox (needs SandCastle on Linux, or Docker or Podman; Python, standard library only)</td></tr>
 <tr><td><code>context_budget</code></td><td>4000 chars</td><td>context given to a stage: recent output verbatim, older stages as summaries</td></tr>
 <tr><td>stage <code>model</code> / mission <code>model</code></td><td>none</td><td>per-stage model tiering, passed to any live adapter's port</td></tr>
 <tr><td><code>MISTRAL_MODEL</code></td><td><code>mistral-large-latest</code></td><td>fallback when no model is set</td></tr>
@@ -1109,14 +1109,14 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td>ADR-015</td><td>SDK-surface adapters: Mistral Agents API port, Hugging Face Inference Providers router, named vLLM/llama.cpp/LM Studio presets — 16 adapters, still zero dependencies</td></tr>
 <tr><td>ADR-016</td><td>Full handoffs between roles, every step between a fix and its check re-run, and full prompt packs at runtime</td></tr>
 <tr><td>ADR-017</td><td>The High Council closes every completed mission with model and package recommendations for the next one</td></tr>
-<tr><td>ADR-018</td><td>The harness can run the robots' tests for real, in a sealed container, and that result decides the test gate</td></tr>
+<tr><td>ADR-018</td><td>The harness can run the robots' tests for real, in a sealed sandbox, and that result decides the test gate</td></tr>
 </table>
 <p>Full context, options and consequences in <a href="https://github.com/lembeschwifty/league-of-robots/blob/main/docs/architecture.md">docs/architecture.md</a>.</p>
 </div></details>
 
 <h2 id="tests">Test suites</h2>
-<p><code>python -m unittest discover -s tests</code> runs 202 tests across 13 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
-<details><summary>All 13 suites, 202 tests</summary><div>
+<p><code>python -m unittest discover -s tests</code> runs 211 tests across 13 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
+<details><summary>All 13 suites, 211 tests</summary><div>
 <table>
 <tr><th>File</th><th>Tests</th><th>What it verifies</th></tr>
 <tr><td><code>test_gates.py</code></td><td>8</td><td>each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent <code>bounce_to</code>) are rejected</td></tr>
@@ -1128,7 +1128,7 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td><code>test_memory_speed.py</code></td><td>17</td><td>streaming (SSE and NDJSON, incl. the agents endpoint) assembles text and usage; the output cap stops reading; the local pre-flight fails fast on a dead endpoint; parallel groups run concurrently with merged gate failures and config validation (no human gates, no singleton groups, one bounce target); curated context drops paper-trail fields and clamps strings/lists; compact prompt serialization; the verdict-role contract; incremental <code>stages.jsonl</code> with resume fallback</td></tr>
 <tr><td><code>test_check_shipping_rules.py</code></td><td>10</td><td>the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip</td></tr>
 <tr><td><code>test_handoffs.py</code></td><td>31</td><td>handoffs and prompts (ADR-016): roles see the full design and build, fixes are re-checked, full prompt packs load</td></tr>
-<tr><td><code>test_real_test_runs.py</code></td><td>15</td><td>real test runs (ADR-018): the real result decides the gate and reaches every later role; the container is sealed</td></tr>
+<tr><td><code>test_real_test_runs.py</code></td><td>24</td><td>real test runs (ADR-018): the real result decides the gate and reaches every later role; the sandbox is sealed</td></tr>
 <tr><td><code>test_capabilities.py</code></td><td>12</td><td>capability negotiation (ADR-012): the negotiated record, the <code>LEAGUE_CONTEXT_CHARS</code> budget override and minimum, the JSON bounce-back retry before a <code>degraded</code> mark, and explicit context degradation</td></tr>
 <tr><td><code>test_prompt_export.py</code></td><td>19</td><td>the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, <code>--write</code> touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand</td></tr>
 <tr><td><code>test_customization.py</code></td><td>17</td><td>mission-level customization (ADR-014): custom roles and extra orders validate and apply; the owner role is protected; bad keys, empty prompts and empty orders are rejected; an end-to-end run with a custom role and extra orders reaches the adapter with the base orders still embedded</td></tr>
