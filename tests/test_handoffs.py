@@ -228,12 +228,25 @@ class TestResumeFreshness(unittest.TestCase):
         self.assertEqual(order(p), ["test", "ship"])
 
     def test_a_whole_small_build_reaches_every_reader(self):
-        """A 28,000-character build was cut in the first live mission. QA gets
+        """Live missions cut builds of 28,000 and 47,000 characters. QA gets
         the design, the build and the tests, so three must fit together."""
-        work = "x" * 28000
+        work = "x" * 53000
         self.assertEqual(Pipeline._clamp_output({"deliverable": work}),
                          {"deliverable": work})
         self.assertLess(3 * CONTEXT_DELIVERABLE_CLAMP, DEFAULT_CONTEXT_CHARS)
+
+    def test_cut_lists_say_how_much_is_missing(self):
+        findings = [f"finding {n}" for n in range(30)]
+        self.assertEqual(Pipeline._clamp_output({"findings": findings})["findings"],
+                         findings[:25] + ["[...5 more not shown...]"])
+        self.assertEqual(Pipeline._clamp_output({"findings": findings[:25]}),
+                         {"findings": findings[:25]})
+
+    def test_release_planning_sees_every_open_condition(self):
+        _, p = run()
+        seen = calls(p, "release-prep")[0]["outputs"]
+        for stage in ("implementer", "test", "security", "qa"):
+            self.assertEqual(seen[stage]["deliverable"], f"{stage} work v1", stage)
 
     def test_plain_sentences_in_the_paper_trail_are_kept(self):
         _, p = run()

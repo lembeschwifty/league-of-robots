@@ -289,7 +289,7 @@ def max_output_chars() -> int:
 # the paper trail and degrades explicitly (bounce-back, context chunking)
 # when a stage's needs exceed it. Limits are deliberately conservative
 # char estimates, not trusted backend claims.
-DEFAULT_CONTEXT_CHARS = 160000
+DEFAULT_CONTEXT_CHARS = 240000
 MIN_CONTEXT_CHARS = 4000
 
 

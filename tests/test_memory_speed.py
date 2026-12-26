@@ -297,7 +297,7 @@ class TestCuratedContext(unittest.TestCase):
         }
         trimmed = p._trimmed_context()
         self.assertLessEqual(len(trimmed["tester"]["summary"]), 4000)
-        self.assertLessEqual(len(trimmed["tester"]["findings"]), 10)
+        self.assertLessEqual(len(trimmed["tester"]["findings"]), 26)  # 25 and a note
         self.assertLessEqual(len(trimmed["tester"]["findings"][0]), 4000)
 
 

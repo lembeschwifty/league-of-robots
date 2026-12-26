@@ -12,7 +12,7 @@ code.
 ## How to run the tests
 
 ```bash
-python -m unittest discover -s tests        # all 211 tests, offline, no keys
+python -m unittest discover -s tests        # all 214 tests, offline, no keys
 python -m unittest tests.test_gates -v      # a single suite, verbose
 ```
 
@@ -20,14 +20,14 @@ Nothing here needs an API key or a network connection: unit and integration
 tests run against the deterministic mock adapter or a local stub HTTP
 server, so the full suite runs in CI and on a plane.
 
-## The test suites (211 tests, all passing)
+## The test suites (214 tests, all passing)
 
 The suite is pure standard-library `unittest` (ADR-002): zero dependencies,
 nothing to install, deterministic. Each file targets one layer of the
 harness. Click to expand the full table:
 
 <details>
-<summary><strong>All 13 suites, 211 tests</strong></summary>
+<summary><strong>All 13 suites, 214 tests</strong></summary>
 
 | File | Tests | Layer | What it verifies |
 |---|---|---|---|
@@ -38,8 +38,8 @@ harness. Click to expand the full table:
 | `tests/test_model_ports.py` | 22 | transport seam (ADR-010) | The 11-adapter registry and its open-source/local designations; fail-fast env config validation at build time; every wire format's request shape, auth and usage parsing exercised against a local stub HTTP server (no network); retry-on-429 with backoff; reasoning-model content normalization; lenient JSON parsing; CLI `--adapter` routing for all 11 names. |
 | `tests/test_prototype_gates.py` | 13 | prototype-first gates (ADR-009) | The required `interfaces` field and its validation (missing, empty, duplicates, bad values rejected); gate order in both profiles; both owner gates block without approval; the `{interfaces}` prompt placeholder is filled from the spec; the example specs are valid. |
 | `tests/test_memory_speed.py` | 17 | memory & latency (ADR-011) | Streaming: SSE and NDJSON transports assemble text and usage; the output cap (`LEAGUE_MAX_OUTPUT_CHARS`) stops reading mid-stream; the 2s local pre-flight probe fails fast on a dead endpoint. Parallel groups: `parallel_group` stages run concurrently with merged gate failures and shared bounce target, with up-front validation (no human gates in a group, no singletons, one bounce target). Curated context: paper-trail fields are dropped, strings clamped, lists capped, compact prompt serialization. The shorter verdict-role output contract. Incremental `stages.jsonl` paper trail with resume fallback to the jsonl. |
-| `tests/test_handoffs.py` | 31 | handoffs and prompts (ADR-016) | Builder and checkers see the full design and build; a failed gate replays every step between the fix and the check; failures are capped per run; resume ignores a pass on an older build; the goal reaches every stage; full packs load, short mode and the missing-pack fallback work. |
-| `tests/test_real_test_runs.py` | 24 | real test runs (ADR-018) | A real failure overrules the tester's prediction and reaches the builder; a test file cannot replace the build; unsafe paths are left out; a broken sandbox is reported, not blamed on the code; the same checks run in SandCastle and in a container: no network, a read-only system, the owner's files out of reach, endless code stopped |
+| `tests/test_handoffs.py` | 33 | handoffs and prompts (ADR-016) | Builder and checkers see the full design and build; a failed gate replays every step between the fix and the check; failures are capped per run; resume ignores a pass on an older build; the goal reaches every stage; full packs load, short mode and the missing-pack fallback work. |
+| `tests/test_real_test_runs.py` | 25 | real test runs (ADR-018) | A real failure overrules the tester's prediction and reaches the builder; a test file cannot replace the build; unsafe paths are left out; a broken sandbox is reported, not blamed on the code; the same checks run in SandCastle and in a container: no network, a read-only system, the owner's files out of reach, endless code stopped |
 | `tests/test_capabilities.py` | 12 | capability negotiation (ADR-012) | The negotiated capability record is the first paper-trail entry; `LEAGUE_CONTEXT_CHARS` overrides the context budget with a 4000-char minimum viable prompt; a reply that fails JSON parsing gets one bounce-back retry before the stage is marked `degraded`; an oversized prompt degrades explicitly (chunk once, then drop older stages) with `context_degraded` recording the exact actions. |
 | `tests/test_prompt_export.py` | 19 | prompt export (ADR-013) | The transform and provenance header; diff gating (check-only exits 1 on drift, `--write` touches only changed packs and removes stale ones); runtime-only de-personalization with a visible SKIP; the peer-calling and task-completion standing orders ride along in every pack; the CLI subcommand. |
 | `tests/test_check_shipping_rules.py` | 10 | shipping-rules CI check | Throwaway git repositories run `tools/check_shipping_rules.py` exactly as CI does, covering the changelog rule (code/docs changes need an Unreleased entry), the de-personalization pattern from runtime configuration, binary files, and the first-push skip. |
@@ -90,6 +90,7 @@ harness. Click to expand the full table:
 | Live-run fixes (2026-12-25) | 185 | Streamed replies from reasoning models parse; QA receives the test code: 2 new tests. |
 | First live mission fixes (2026-12-26) | 187 | A whole small build reaches every reader; plain-sentence decisions no longer crash a run: 2 new tests. |
 | Real test runs (2026-12-26) | 211 | The robots' tests run in a sealed sandbox and decide the gate (ADR-018): 24 new tests. 11 of them need a real sandbox and are skipped by default: 6 run when `SANDCASTLE_HOME` points at a SandCastle checkout, 5 when `LEAGUE_CONTAINER_TESTS=1` is set (Docker or Podman). |
+| Second live mission fixes (2026-12-26) | 214 | Skipped tests are named and never count as passed; release planning sees every open condition; cut lists say so: 3 new tests. |
 
 ## Live-run validation
 
@@ -144,7 +145,7 @@ Python 3.10 is excluded from CI (EOL October 2026).
 ---
 
 *Documentation owner: Robot 1-X, League of Robots. Last verified against
-the repo at v0.6.0 + Unreleased (211/211 tests passing, counted per suite
+the repo at v0.6.0 + Unreleased (214/214 tests passing, counted per suite
 in the source; the suite table above, CHANGELOG, ADR-012/013/014 and the
 workflow file checked against the source on 2026-11-29). Feedback: open an
 issue in this repository.*
