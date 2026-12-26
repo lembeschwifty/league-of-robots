@@ -27,6 +27,8 @@ from .agents import (prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
 from .gates import evaluate_gate, GateError, validate_gates
 from .state import MissionState
+from .test_runner import (FILE_FORMAT, TESTER_NOTE, find_runner,
+                          read_files)
 
 DEFAULT_CONTEXT_BUDGET = 4000
 
@@ -214,6 +216,7 @@ def _validate_mission(mission: dict[str, Any]) -> None:
     if goal is not None and (not isinstance(goal, str) or not goal.strip()):
         raise ValueError("'goal' must be a non-empty string or omitted.")
     _validate_prompt_mode(mission)
+    _validate_run_tests(mission)
     # Mission-level customization (ADR-014): custom roles and extra
     # standing orders are validated up front, and every stage role must
     # be known before the run starts (fail fast instead of a mid-run KeyError).
@@ -238,6 +241,11 @@ def _validate_prompt_mode(mission: dict[str, Any]) -> None:
         raise ValueError(
             f"Invalid 'prompts' {mission['prompts']!r}: use one of "
             f"{sorted(PROMPT_MODES)}.")
+
+
+def _validate_run_tests(mission: dict[str, Any]) -> None:
+    if not isinstance(mission.get("run_tests", False), bool):
+        raise ValueError("'run_tests' must be true or false.")
 
 
 def _validate_stage_roles(mission: dict[str, Any]) -> None:
@@ -310,7 +318,12 @@ class Pipeline:
         validate_customization(mission.get("roles"), mission.get("extra_orders"))
         _validate_stage_roles(mission)
         _validate_prompt_mode(mission)
+        _validate_run_tests(mission)
         self.adapter = build_adapter(mission)
+        # Real test runs (ADR-018). A mock mission delivers no code to run.
+        self.test_runner = None
+        if mission.get("run_tests") and mission.get("adapter", "mock") != "mock":
+            self.test_runner = find_runner()
         self.max_iterations = int(mission.get("max_iterations", 3))
         self.context_budget = int(mission.get("context_budget", DEFAULT_CONTEXT_BUDGET))
         self.state = MissionState(mission["name"], run_dir)
@@ -364,6 +377,8 @@ class Pipeline:
         # explained by what the backend actually declared. Resume ignores
         # it (no "output" key), so re-running a resumed mission just
         # re-negotiates and appends a fresh record.
+        if self.test_runner:
+            self.test_runner.check()
         caps = getattr(self.adapter, "capabilities", None)
         if caps:
             self.state.record_stage({"stage": "capabilities", "role": "orchestrator",
@@ -514,7 +529,15 @@ class Pipeline:
                 lines.append(f"- {name}: {use.get('model', 'unknown')}, "
                              f"{use.get('input_tokens', 0)}/"
                              f"{use.get('output_tokens', 0)}")
+        real = self._last_test_run()
+        if real and stage["role"] not in ("implementer", "tester"):
+            lines.append(f"Real test run, done by the harness: {real['summary']}")
         step = stage.get("task") or "Do your role's part of this mission."
+        if self.test_runner and stage["role"] == "implementer" \
+                and stage["name"] != "prototype":
+            step += f"\n\n{FILE_FORMAT}"
+        elif self.test_runner and stage["role"] == "tester":
+            step += f"\n\n{FILE_FORMAT} {TESTER_NOTE}"
         return "\n".join(lines) + f"\n\nYour step: {step}"
 
     def _run_stage(self, stage: dict[str, Any], feedback: str | None) -> dict[str, Any]:
@@ -525,7 +548,7 @@ class Pipeline:
                    "outputs": self._trimmed_context(stage)}
         self._adapter_calls += 1
         try:
-            return self.adapter.run_stage(
+            out = self.adapter.run_stage(
                 role=stage["role"], system_prompt=system_prompt(
                     stage["role"], *self._prompt_args()),
                 task=task, context=context, stage=stage["name"],
@@ -533,12 +556,47 @@ class Pipeline:
                 # the default, env var the fallback inside the adapter.
                 model=stage.get("model") or self.mission.get("model"),
             )
+            if self.test_runner and stage["role"] == "tester":
+                self._run_tests(out)
+            return out
         except AdapterError as e:
             return {"role": stage["role"], "stage": stage["name"], "summary": str(e),
                     "verdict": "NO-GO", "passed": False, "tests_passed": False,
                     "findings": [str(e)], "decisions": [], "challenges": [],
                     "artifacts": [], "adapter_error": True,
                     "usage": {"input_tokens": 0, "output_tokens": 0, "model": "error"}}
+
+    def _last_test_run(self) -> dict[str, Any] | None:
+        runs = [out["test_run"] for out in self.outputs.values()
+                if (out or {}).get("test_run")]
+        return runs[-1] if runs else None
+
+    def _run_tests(self, out: dict[str, Any]) -> None:
+        """Run the tester's and the builder's tests on the build (ADR-018).
+        The real result replaces the tester's own prediction."""
+        builds = [o for n, o in self.outputs.items()
+                  if self._stage_roles.get(n) == "implementer"]
+        build = read_files(builds[-1].get("deliverable")) if builds else {}
+        tests = read_files(out.get("deliverable"))
+        out["predicted_tests_passed"] = out.get("tests_passed")
+        if build and tests:
+            # The build wins, so a test file can never replace the code it tests.
+            result = self.test_runner.run({**tests, **build})
+            if result["ran"]:
+                out["tests_passed"] = result["passed"]
+            # Otherwise the sandbox failed, not the code. The prediction
+            # stands, and the owner reads at sign-off that nothing was run.
+        else:
+            out["tests_passed"] = False
+            who = "tester" if build else "builder"
+            result = {"ran": False, "passed": False, "tests": 0, "output": "",
+                      "summary": f"The {who} handed over no files in the "
+                                 f"asked format. {FILE_FORMAT}"}
+        out["test_run"] = result
+        finding = f"Real test run: {result['summary']}"
+        if not result["passed"] and result["output"]:
+            finding += f"\n{result['output']}"
+        out["findings"] = [finding, *(out.get("findings") or [])]
 
     def _full_outputs_for(self, stage: dict[str, Any] | None) -> set[str]:
         """Names of the outputs this stage must see in full (ADR-016)."""
@@ -639,4 +697,6 @@ class Pipeline:
         lines = [f"Mission: {self.mission['name']}"]
         for name, out in self.outputs.items():
             lines.append(f"- {name}: {out.get('summary', '')}")
+            if out.get("test_run"):
+                lines.append(f"  Real test run: {out['test_run']['summary']}")
         return "\n".join(lines)

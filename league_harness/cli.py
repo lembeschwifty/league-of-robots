@@ -15,6 +15,7 @@ from pathlib import Path
 from .adapters import AdapterError
 from .model_ports import ADAPTER_REGISTRY
 from .pipeline import Pipeline, load_mission
+from .test_runner import TestRunError
 from . import prompt_export
 
 
@@ -58,7 +59,11 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(f"adapter error: {e}", file=sys.stderr)
         return 2
 
-    result = pipeline.run()
+    try:
+        result = pipeline.run()
+    except TestRunError as e:
+        print(f"test run error: {e}", file=sys.stderr)
+        return 2
     print(json.dumps({k: v for k, v in result.items() if k != "output"}, indent=2))
     cost = pipeline.state.cost_summary()
     print(f"cost: {cost['llm_calls']} LLM calls, "

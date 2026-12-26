@@ -13,6 +13,15 @@ Dates are YYYY-MM-DD.
 
 ## [Unreleased]
 
+### Added
+- **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
+  harness runs the builder's and Tinny Tim's unittest files after the test
+  step. The real result decides the gate, and every later robot and the
+  mission owner see it. The code runs in a sandbox with no network and no access
+  to your files: SandCastle on Linux, otherwise Docker or Podman. Off by
+  default.
+  Python projects that use only the standard library.
+
 ### Fixed
 - Removed a rule that appeared twice in the packs of Malfunctioning Eddie (the
   verdict contract) and the Robot Devil (task completion), left over from the
