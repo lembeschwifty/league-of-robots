@@ -113,6 +113,25 @@ class TestStreamingOpenAICompat(EnvFixture):
         body = StreamRecordingHandler.bodies[0]
         self.assertTrue(body.get("stream"), "streaming request must set stream:true")
 
+    def test_reasoning_chunks_are_dropped_and_text_spacing_kept(self):
+        def think(t):
+            return {"choices": [{"delta": {"content": [
+                {"type": "thinking", "thinking": [{"type": "text", "text": t}]}]}}]}
+        stub = StreamStub([
+            think("Let me check"),
+            think(" the build."),
+            {"choices": [{"delta": {"content": [
+                {"type": "text", "text": "{\"summary\": \"all "}]}}]},
+            {"choices": [{"delta": {"content": "good\"}"}}],
+             "usage": {"prompt_tokens": 5, "completion_tokens": 9}},
+        ], sse=True)
+        self.addCleanup(stub.close)
+        os.environ["MISTRAL_BASE_URL"] = stub.url
+        os.environ["MISTRAL_API_KEY"] = "sk-test"
+        text, usage = build_port("mistral").complete("sys", "user")
+        self.assertEqual(text, '{"summary": "all good"}')
+        self.assertEqual(usage["output_tokens"], 9)
+
 
 class TestStreamingMistralAgents(EnvFixture):
     """The Agents API streams the same SSE choices-delta format as chat

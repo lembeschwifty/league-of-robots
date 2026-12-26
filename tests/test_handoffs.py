@@ -109,6 +109,15 @@ class TestHandoffs(unittest.TestCase):
                                "interfaces": ["cli"], "goal": ["x"]})
 
 
+class TestQaSeesTheTests(unittest.TestCase):
+    def test_qa_gets_the_test_code_in_both_profiles(self):
+        for profile in ("full", "lite"):
+            _, p = run(profile=profile)
+            qa = next(c for c in p.adapter.calls if c["stage"] == "qa")
+            self.assertEqual(qa["outputs"]["test"].get("deliverable"),
+                             "test work v1", profile)
+
+
 class TestHighCouncil(unittest.TestCase):
     def test_council_closes_both_profiles_with_debrief_and_model_use(self):
         for profile in ("full", "lite"):

@@ -58,9 +58,6 @@ After the exercise, produce a report with:
 - Answers to challenges must be met with reasoning and evidence, never authority, matching the League's decision-scrutiny standing order.
 - Sessions end with the report; the report is delivered to the owner for sign-off before anything is filed to Knowledge, the challenge log, or the tuning backlog.
 
-### Task completion (owner's decision)
-Once a member of the League of Robots has completed its task, that member can safely go about its business: completion ends the member's duties for the mission — no lingering on standby, no monitoring after the handoff is accepted. Completed work still ships only through the owner's sign-off gate, and a member gone about its business can be called back by peer calling if its expertise is needed again.
-
 ## Standing orders (League-wide)
 
 Blocks in this section are identical across every League member skill; keep them verbatim in sync when tuning. The canonical record of every standing order and the League tuning backlog live in the software-engineering-workflow Knowledge topic.

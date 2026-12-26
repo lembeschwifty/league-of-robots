@@ -45,6 +45,8 @@ DEFAULT_HANDOFF = ("architect", "implementer")
 HANDOFFS = {
     "architect": (),
     "implementer": ("architect",),
+    # QA checks the tests as well as the build, so it needs the test code.
+    "qa": ("architect", "implementer", "tester"),
     "devops": ("implementer",),
     "council": ("architect",),
     "supervisor": (),
