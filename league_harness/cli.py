@@ -33,6 +33,16 @@ def _prompt_sign_off() -> str:
         return ""
 
 
+def _model_line(adapter, mission: dict) -> str:
+    """Say up front who answers for the robots, and whether that is billed."""
+    if adapter.name == "mock":
+        return "model: mock (offline demo, no real work)"
+    cfg = adapter.port.resolve_config(mission.get("model"))
+    billing = ("runs on this computer" if cfg["is_local"]
+               else "billed by your provider")
+    return f"model: {cfg['model'] or 'default'} via {adapter.name} ({billing})"
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     try:
         mission = load_mission(args.mission)
@@ -58,6 +68,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     except AdapterError as e:
         print(f"adapter error: {e}", file=sys.stderr)
         return 2
+    print(_model_line(pipeline.adapter, mission))
 
     try:
         result = pipeline.run()
@@ -118,7 +129,8 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="run a mission through the pipeline")
     p_run.add_argument("mission")
     p_run.add_argument("--adapter", choices=sorted(ADAPTER_REGISTRY), default=None,
-                       help="mock for offline dry runs; any named live backend (see README Adapters)")
+                       help="default: the mission's own adapter, else LEAGUE_ADAPTER, "
+                            "else anthropic (Claude). Use mock for offline dry runs")
     p_run.add_argument("--auto-approve", action="store_true",
                        help="skip interactive human gates (CI / testing only)")
     p_run.add_argument("--resume", action="store_true",

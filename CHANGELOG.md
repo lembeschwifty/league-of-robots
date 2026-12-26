@@ -22,7 +22,27 @@ Dates are YYYY-MM-DD.
   default.
   Python projects that use only the standard library.
 
+### Changed
+- **Claude is now the default model for the robots** (ADR-019). A mission that
+  names no adapter runs on Claude (`claude-opus-5-6`) and needs
+  `ANTHROPIC_API_KEY`. Without a key it stops before the first step. The offline
+  demo now needs `--adapter mock`. `LEAGUE_ADAPTER` changes the default on one
+  computer. Every run starts by naming the model it uses.
+
 ### Fixed
+- The Claude adapter works with current Claude models: it no longer sends a
+  temperature, which they reject, and its default is no longer a retired model.
+  Replies can be 64,000 tokens long (was 8,192). A reply that is cut off or
+  declined is reported as an error, and an overloaded service is retried.
+- **A real test run no longer calls skipped tests passed.** The result names the
+  system, the Python version and each skipped test with its reason. If every
+  test was skipped, the test step fails.
+- Lists passed between robots kept only their first 10 entries, without saying
+  so. They now keep 25, and a longer list says how many are missing.
+- Flexo (release planning) now receives the tests, the security review and the
+  quality review in full, so he can see which conditions are still open.
+- With `"run_tests": true`, the robots are asked to hand over a README and other
+  files the project ships as real files, not only Python code.
 - Removed a rule that appeared twice in the packs of Malfunctioning Eddie (the
   verdict contract) and the Robot Devil (task completion), left over from the
   last pack merge.
@@ -34,8 +54,9 @@ Dates are YYYY-MM-DD.
   judge quality with only a summary of the tests.
 - Complete work reaches the next robots. The first live mission cut a small
   tool's build at 16,000 characters, so the tester and reviewers never saw its
-  README or all of its tests. The limit is now 40,000 per work product, and the
-  default context budget went from 60,000 to 160,000 characters to hold it. If
+  README or all of its tests. The limit is now 60,000 per work product (a second
+  mission's build was 47,000), and the default context budget went from 60,000
+  to 240,000 characters to hold it. If
   your model has a small context window, set `LEAGUE_CONTEXT_CHARS=60000`.
 - A robot that wrote its decisions or challenges as plain sentences crashed
   the run. They are now recorded as written.

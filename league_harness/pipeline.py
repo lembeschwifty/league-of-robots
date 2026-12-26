@@ -35,10 +35,10 @@ DEFAULT_CONTEXT_BUDGET = 4000
 # Context curation clamps (ADR-011): the context the model receives is
 # bounded field-by-field, never by slicing serialized JSON mid-string.
 CONTEXT_STRING_CLAMP = 4000     # max chars for any single string field
-CONTEXT_LIST_ITEMS = 10         # max list items carried in context
+CONTEXT_LIST_ITEMS = 25         # max list items carried in context
 # The work product gets more room than other fields: up to three travel in
-# one prompt, which still fits the default negotiated budget (160000 chars).
-CONTEXT_DELIVERABLE_CLAMP = 40000
+# one prompt, which still fits the default negotiated budget (240000 chars).
+CONTEXT_DELIVERABLE_CLAMP = 60000
 
 # Handoffs (ADR-016): whose latest output a role must see in full, besides
 # the most recent stage and its own previous attempt. Roles not listed here
@@ -49,7 +49,8 @@ HANDOFFS = {
     "implementer": ("architect",),
     # QA checks the tests as well as the build, so it needs the test code.
     "qa": ("architect", "implementer", "tester"),
-    "devops": ("implementer",),
+    # Release planning must see which findings and conditions are still open.
+    "devops": ("implementer", "tester", "security", "qa"),
     "council": ("architect",),
     "supervisor": (),
     "owner": (),
@@ -322,7 +323,7 @@ class Pipeline:
         self.adapter = build_adapter(mission)
         # Real test runs (ADR-018). A mock mission delivers no code to run.
         self.test_runner = None
-        if mission.get("run_tests") and mission.get("adapter", "mock") != "mock":
+        if mission.get("run_tests") and self.adapter.name != "mock":
             self.test_runner = find_runner()
         self.max_iterations = int(mission.get("max_iterations", 3))
         self.context_budget = int(mission.get("context_budget", DEFAULT_CONTEXT_BUDGET))
@@ -667,6 +668,9 @@ class Pipeline:
                 items = value[:CONTEXT_LIST_ITEMS]
                 clamped[key] = [v[:CONTEXT_STRING_CLAMP] if isinstance(v, str)
                                 else v for v in items]
+                if len(value) > len(items):
+                    clamped[key].append(
+                        f"[...{len(value) - len(items)} more not shown...]")
             elif isinstance(value, dict):
                 clamped[key] = {k: v[:CONTEXT_STRING_CLAMP]
                                  if isinstance(v, str) else v

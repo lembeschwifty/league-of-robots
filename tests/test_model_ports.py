@@ -15,6 +15,7 @@ import tempfile
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 
 from league_harness.adapters import (AdapterError, StageAdapter,
                                      build_adapter)
@@ -70,7 +71,7 @@ class StubServer:
 class EnvFixture(unittest.TestCase):
     """Isolated env vars per test; auto-cleaned."""
 
-    VARS = ["MISTRAL_API_KEY", "MISTRAL_BASE_URL", "MISTRAL_MODEL",
+    VARS = ["LEAGUE_ADAPTER", "MISTRAL_API_KEY", "MISTRAL_BASE_URL", "MISTRAL_MODEL",
             "MISTRAL_AGENT_ID",
             "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL",
             "GEMINI_API_KEY", "GOOGLE_BASE_URL", "GOOGLE_MODEL",
@@ -295,6 +296,96 @@ class TestAnthropicWire(EnvFixture):
             self.assertEqual(json.loads(text)["verdict"], "GO")
         finally:
             stub.close()
+
+
+    def test_current_models_get_a_request_they_accept(self):
+        body, headers = self._send("claude-opus-5-6")
+        self.assertNotIn("temperature", body)
+        self.assertEqual(body["max_tokens"], 16000)
+        self.assertEqual(body["fallbacks"], "default")
+        self.assertEqual(headers.get("anthropic-beta"),
+                         "server-side-fallback-2026-07-01")
+
+    def test_models_without_a_fallback_are_not_sent_one(self):
+        body, headers = self._send("claude-haiku-5-5")
+        self.assertNotIn("fallbacks", body)
+        self.assertNotIn("anthropic-beta", headers)
+
+    def test_unfinished_and_declined_replies_are_errors(self):
+        for reason, words in (("max_tokens", "cut off"), ("refusal", "declined")):
+            with self.assertRaises(AdapterError) as ctx:
+                self._send("claude-opus-5-6", stop_reason=reason)
+            self.assertIn(words, str(ctx.exception))
+
+    def test_streamed_reply_drops_thinking_and_keeps_both_counts(self):
+        text, usage = self._stream([
+            {"type": "message_start",
+             "message": {"usage": {"input_tokens": 7, "output_tokens": 1}}},
+            {"type": "content_block_delta",
+             "delta": {"type": "thinking_delta", "thinking": "hmm"}},
+            {"type": "content_block_delta",
+             "delta": {"type": "text_delta", "text": ok_json()}},
+            {"type": "message_delta", "delta": {"stop_reason": "end_turn"},
+             "usage": {"output_tokens": 30}}])
+        self.assertEqual(json.loads(text)["verdict"], "GO")
+        self.assertEqual((usage["input_tokens"], usage["output_tokens"]), (7, 30))
+
+    def test_streamed_failures_are_errors(self):
+        for event, words in (
+                ({"type": "message_delta", "delta": {"stop_reason": "max_tokens"},
+                  "usage": {"output_tokens": 9}}, "cut off"),
+                ({"type": "error", "error": {"type": "overloaded_error",
+                                             "message": "Overloaded"}},
+                 "overloaded_error")):
+            with self.assertRaises(AdapterError) as ctx:
+                self._stream([event])
+            self.assertIn(words, str(ctx.exception))
+
+    def _send(self, model, stop_reason="end_turn"):
+        stub = StubServer()
+        try:
+            RecordingHandler.responses = [{"status": 200, "body": {
+                "content": [{"type": "text", "text": ok_json()}],
+                "stop_reason": stop_reason, "usage": {}}}]
+            os.environ["ANTHROPIC_BASE_URL"] = stub.url
+            port = build_port("anthropic")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=1)
+            port.complete("sys", "user", model)
+            return stub.last["body"], stub.last["headers"]
+        finally:
+            stub.close()
+
+    def _stream(self, events):
+        os.environ["LEAGUE_STREAM"] = "1"
+        os.environ["ANTHROPIC_API_KEY"] = "ak-test"
+        raw = "".join(f"data: {json.dumps(e)}\n\n" for e in events).encode()
+        port = build_port("anthropic")
+        port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=1)
+        with mock.patch("urllib.request.urlopen", return_value=io.BytesIO(raw)):
+            return port.complete("sys", "user")
+
+
+class TestDefaultAdapter(EnvFixture):
+    """A mission that names no adapter runs on Claude (ADR-019)."""
+
+    def test_claude_answers_when_the_mission_names_nobody(self):
+        os.environ["ANTHROPIC_API_KEY"] = "ak-test"
+        adapter = build_adapter({})
+        self.assertEqual(adapter.name, "anthropic")
+        self.assertEqual(adapter.port.resolve_config()["model"],
+                         "claude-opus-5-6")
+
+    def test_without_a_key_it_stops_and_never_fakes_a_run(self):
+        with self.assertRaises(AdapterError) as ctx:
+            build_adapter({})
+        self.assertIn("ANTHROPIC_API_KEY", str(ctx.exception))
+        self.assertIn("--adapter mock", str(ctx.exception))
+
+    def test_league_adapter_changes_the_default_but_not_a_mission(self):
+        os.environ["LEAGUE_ADAPTER"] = "mock"
+        self.assertEqual(build_adapter({}).name, "mock")
+        os.environ["MISTRAL_API_KEY"] = "k"
+        self.assertEqual(build_adapter({"adapter": "mistral"}).name, "mistral")
 
 
 class TestGoogleWire(EnvFixture):
