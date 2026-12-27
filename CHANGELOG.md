@@ -14,7 +14,7 @@ Dates are YYYY-MM-DD.
 ## [Unreleased]
 
 ### Added
-- **Team chat** (ADR-020): with `--chat` or `"chat": true`, the robots ask and
+- **Team chat** (ADR-021): with `--chat` or `"chat": true`, the robots ask and
   answer each other between steps, and later steps read what was said. Watch it
   live in Discord by setting `LEAGUE_DISCORD_WEBHOOK`; each robot posts under
   its own name and picture. Off by default, because answers are extra model

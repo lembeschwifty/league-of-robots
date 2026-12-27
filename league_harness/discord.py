@@ -1,4 +1,4 @@
-"""Show the team chat in a Discord channel (ADR-020).
+"""Show the team chat in a Discord channel (ADR-021).
 
 One channel webhook is enough: Discord lets a webhook choose the name and
 picture of every message, so each robot appears as itself. It only posts.

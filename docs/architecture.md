@@ -10,8 +10,8 @@ league_harness/
   adapters.py  – the shared StageAdapter: stage prompt, output contract, lenient JSON parsing over any registered port (incl. MockAdapter and MistralAdapter)
   gates.py     – declarative gate rules: always / require_flag / require_verdict / human
   pipeline.py  – orchestrator: sequences stages, enforces gates, bounces failures
-  chat.py      – team chat: messages, the discussion loop, chat.jsonl (ADR-020)
-  discord.py   – posts the team chat to a Discord channel (ADR-020)
+  chat.py      – team chat: messages, the discussion loop, chat.jsonl (ADR-021)
+  discord.py   – posts the team chat to a Discord channel (ADR-021)
   state.py     – on-disk mission state: stages.json, decisions.md, challenges.md
   cli.py       – run / validate commands
 ```
@@ -164,7 +164,7 @@ league_harness/
 - **Decision**: `DEFAULT_ADAPTER` is `anthropic`, on `claude-opus-5-6`. Without a key the run stops before the first stage and points to `--adapter mock`. `LEAGUE_ADAPTER` changes the default for one computer; a mission's `adapter` and `--adapter` still win. The run's first line names the model and says whether it is billed. The adapter no longer sends a temperature, allows 64,000 output tokens when streaming (thinking counts towards it), retries when Claude is overloaded, and treats a cut-off or declined reply as an error. Where the model supports it, a declined request is retried by the API on another Claude model.
 - **Consequences**: a mission file without an adapter now costs money once a key is set. The demo missions name `mock`, and the quick start passes it. Claude Opus 5.6 requires Anthropic's 30-day data retention. Checked against local stand-ins only, not yet against the live Claude API.
 
-### ADR-020: Team chat between the steps, shown in Discord
+### ADR-021: Team chat between the steps, shown in Discord
 - **Context**: standing orders tell the robots to challenge and call each other, but a step is one request and one reply. In the second live mission every question to a teammate stayed unanswered in `challenges.md`, and one release step wrote that it could not call other members. The mission owner asked for a place where the robots chat and the owner can watch, and chose an existing Discord server over a separate application for now.
 - **Options**: show the step outputs as chat bubbles (looks like a chat, but nobody answers); let all robots talk freely in rounds (many paid calls with nothing to say); let a robot answer only when a teammate asked it something. For Discord: a bot (an account, a token with permissions, a permanent connection) or a channel webhook (one address, post only).
 - **Decision**: `"chat": true` or `--chat` (off by default, because answers are extra model calls). Each step also returns short messages. A message addressed to a teammate gives that teammate one turn, with its own latest work in full and the rest in short; it may ask back, up to `chat_replies` turns per step (default 3). The transcript travels with every later step. Chat never changes a verdict or a gate, robots are told that nothing in it is the owner's approval, and a failed reply is reported and skipped. Every entry is appended to `chat.jsonl`, which a later application can read, and handed to one listener. `discord.py` is such a listener: one webhook, with each robot's own name and picture per message, sent in the background. The webhook is checked before the first model call. Mentions are switched off, so a robot cannot ping anyone.

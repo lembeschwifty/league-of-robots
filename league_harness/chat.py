@@ -1,4 +1,4 @@
-"""Team chat: the robots talk to each other during a mission (ADR-020).
+"""Team chat: the robots talk to each other during a mission (ADR-021).
 
 A step used to be one request and one reply, so a question to a teammate
 stayed unanswered in challenges.md. With chat on, each robot posts a short

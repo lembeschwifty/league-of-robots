@@ -234,7 +234,7 @@ class StageAdapter:
 
     def chat(self, role: str, system_prompt: str, prompt: str,
              model: str | None = None) -> tuple[str, dict[str, Any]]:
-        """One turn in the team chat (ADR-020): the raw reply and its usage."""
+        """One turn in the team chat (ADR-021): the raw reply and its usage."""
         return self.port.complete(system_prompt, prompt, model)
 
     def _fit_context(self, outputs: dict[str, Any],

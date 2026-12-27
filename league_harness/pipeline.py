@@ -16,7 +16,7 @@ security) run concurrently with their gates merged.
 ADR-016 repairs the handoffs: each role receives the work it depends on in
 full, and a failed gate replays every step between the fix and the check.
 
-ADR-020 adds the team chat: robots can ask each other between steps.
+ADR-021 adds the team chat: robots can ask each other between steps.
 """
 
 import json
@@ -594,7 +594,7 @@ class Pipeline:
     def _discuss(self, group: list[dict[str, Any]],
                  outs: list[dict[str, Any]]) -> None:
         """Post what the robots say about their work, then let teammates
-        answer (ADR-020). The verdicts are in by now and chat never changes
+        answer (ADR-021). The verdicts are in by now and chat never changes
         them; what was said reaches every later step."""
         if not self.chat:
             return
