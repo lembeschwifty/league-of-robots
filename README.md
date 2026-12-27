@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 222-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 252-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -101,6 +101,23 @@ The program deliberately spaces out its API calls and waits politely when the se
 That includes free local models: with Ollama, vLLM, llama.cpp or LM Studio (all named adapters), the whole team runs on your own machine at no cost, with no data leaving it.
 
 If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-opus-5-6`, `gemini-2.5-flash`, `Qwen/Qwen3-32B` (Hugging Face), `qwen-max`, `deepseek-chat`, `glm-5.3-flash`, or `kimi-k3`. For Ollama, vLLM, llama.cpp and LM Studio you must tell it which local model is served (`OLLAMA_MODEL`, `VLLM_MODEL`, `LLAMACPP_MODEL`, `LMSTUDIO_MODEL`, or the mission's `model` field); for `mistral-agents` you must set the agent id (`MISTRAL_AGENT_ID`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
+
+**Watch the robots talk.** With `--chat`, the robots ask and answer each other between steps, and what they say reaches every later step. To watch it live in Discord:
+
+1. In your Discord server, open the channel's settings (Edit Channel), then Integrations > Webhooks > New Webhook, and copy its address. Use a private channel if the mission is private: the robots' messages go to Discord.
+2. In the terminal where you run missions, type this, paste the address, and press Enter. Nothing shows while you paste. The address works like a password, so keep it out of chats and files.
+
+```bash
+read -rs LEAGUE_DISCORD_WEBHOOK && export LEAGUE_DISCORD_WEBHOOK
+```
+
+3. Try it with the free demo, then add `--chat` to a real mission:
+
+```bash
+python -m league_harness.cli run examples/missions/example-mission.json --adapter mock --chat
+```
+
+Each robot posts under its own name. You watch in Discord and still sign off in the terminal; nothing written in Discord reaches the robots. Without the address, the chat is only saved as `chat.jsonl` in the run folder. Each answer is an extra model call, at most 3 per step (`"chat_replies"` in the mission file, 0 to 10). `"chat_model"` lets a cheaper model write the answers, and `"chat": true` turns chat on for that mission.
 
 **The team:**
 
@@ -195,7 +212,7 @@ The full technical deep dive lives on the GitHub Pages site: **<https://lembesch
 
 ## Repository map
 
-- `docs/architecture.md` - component layout and the fourteen ADRs
+- `docs/architecture.md` - component layout and the ADRs
 - `docs/readme-standard.md` - the README standard every League-built project drafts its README with
 - `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
 - `docs/index.html` - the GitHub Pages deep dive: pipeline, adapters, prompt packs, cost controls, ADRs, tests, and the demo runs

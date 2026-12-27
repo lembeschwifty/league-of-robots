@@ -14,6 +14,12 @@ Dates are YYYY-MM-DD.
 ## [Unreleased]
 
 ### Added
+- **Team chat** (ADR-020): with `--chat` or `"chat": true`, the robots ask and
+  answer each other between steps, and later steps read what was said. Watch it
+  live in Discord by setting `LEAGUE_DISCORD_WEBHOOK`; each robot posts under
+  its own name and picture. Off by default, because answers are extra model
+  calls (at most 3 per step, see `chat_replies` and `chat_model`). Chat never
+  changes a verdict or gives a sign-off.
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
   harness runs the builder's and Tinny Tim's unittest files after the test
   step. The real result decides the gate, and every later robot and the

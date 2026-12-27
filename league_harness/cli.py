@@ -1,7 +1,7 @@
 """Command line interface for the League of Robots agent harness.
 
 Usage:
-    python -m league_harness.cli run mission.json [--adapter <name>] [--auto-approve] [--resume] [--out runs/]
+    python -m league_harness.cli run mission.json [--adapter <name>] [--auto-approve] [--resume] [--chat] [--out runs/]
     python -m league_harness.cli validate mission.json
     python -m league_harness.cli export-prompts --skills-dir ../skills --out prompts [--write]
 """
@@ -16,7 +16,7 @@ from .adapters import AdapterError
 from .model_ports import ADAPTER_REGISTRY
 from .pipeline import Pipeline, load_mission
 from .test_runner import TestRunError
-from . import prompt_export
+from . import discord, prompt_export
 
 
 def _prompt_sign_off() -> str:
@@ -51,6 +51,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         # cleanly (found while making 'interfaces' a required field, ADR-009).
         print(f"invalid mission spec: {e}", file=sys.stderr)
         return 2
+    if args.chat:
+        mission["chat"] = True
     run_dir = str(Path(args.out) / mission["name"])
     Path(run_dir).mkdir(parents=True, exist_ok=True)
 
@@ -63,8 +65,21 @@ def cmd_run(args: argparse.Namespace) -> int:
         answer = _prompt_sign_off().strip()
         return answer.upper() == "APPROVE"
 
+    channel = None
+    if mission.get("chat"):
+        try:
+            channel = discord.from_environment()
+            if channel:
+                print(f"team chat: posting to Discord as {channel.check()!r}")
+            else:
+                print(f"team chat: saved in {run_dir}/chat.jsonl only. To watch "
+                      f"it in Discord, set {discord.WEBHOOK_ENV}.")
+        except discord.DiscordError as e:
+            print(f"team chat: {e}", file=sys.stderr)
+            return 2
     try:
-        pipeline = Pipeline(mission, run_dir, human_gate, resume=args.resume)
+        pipeline = Pipeline(mission, run_dir, human_gate, resume=args.resume,
+                            chat_listener=channel)
     except AdapterError as e:
         print(f"adapter error: {e}", file=sys.stderr)
         return 2
@@ -75,6 +90,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     except TestRunError as e:
         print(f"test run error: {e}", file=sys.stderr)
         return 2
+    finally:
+        if channel:
+            channel.close()
     print(json.dumps({k: v for k, v in result.items() if k != "output"}, indent=2))
     cost = pipeline.state.cost_summary()
     print(f"cost: {cost['llm_calls']} LLM calls, "
@@ -136,6 +154,10 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--resume", action="store_true",
                        help="reuse stages that already passed in this run dir; "
                             "replay only from the first unfinished stage")
+    p_run.add_argument("--chat", action="store_true",
+                       help="let the robots talk to each other between steps "
+                            "(extra model calls); set LEAGUE_DISCORD_WEBHOOK to "
+                            "watch in Discord")
     p_run.add_argument("--out", default="runs")
     p_run.set_defaults(func=cmd_run)
 

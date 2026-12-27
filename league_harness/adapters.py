@@ -23,6 +23,7 @@ import os
 import threading
 from typing import Any
 
+from .chat import demo_messages, demo_reply
 from .model_ports import (ADAPTER_REGISTRY, AdapterError, ModelPort,
                           build_port, context_chars, default_adapter,
                           extract_text, negotiate)
@@ -121,8 +122,14 @@ class MockAdapter:
             # uniform across dry runs and live runs (metering, ADR-008).
             "usage": {"input_tokens": 0, "output_tokens": 0,
                       "model": "mock"},
+            "messages": demo_messages(role),  # read only when chat is on
         }
         return output
+
+    def chat(self, role: str, system_prompt: str, prompt: str,
+             model: str | None = None) -> tuple[str, dict[str, Any]]:
+        return demo_reply(role), {"input_tokens": 0, "output_tokens": 0,
+                                  "model": "mock"}
 
 
 class StageAdapter:
@@ -224,6 +231,11 @@ class StageAdapter:
         if json_bounced:
             output["json_bounced"] = True
         return output
+
+    def chat(self, role: str, system_prompt: str, prompt: str,
+             model: str | None = None) -> tuple[str, dict[str, Any]]:
+        """One turn in the team chat (ADR-020): the raw reply and its usage."""
+        return self.port.complete(system_prompt, prompt, model)
 
     def _fit_context(self, outputs: dict[str, Any],
                      user_msg_for: Any, budget: int
