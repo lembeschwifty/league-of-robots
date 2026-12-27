@@ -903,19 +903,20 @@ class GooglePort(ModelPort):
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {"temperature": 0.2},
         }
-        headers = {"Content-Type": "application/json"}
+        # The key travels in a header: addresses end up in logs.
+        headers = {"Content-Type": "application/json",
+                   "x-goog-api-key": cfg["api_key"]}
         label = f"adapter {self.name!r}"
         if streaming_enabled():
             url = (f"{cfg['base_url']}/models/{cfg['model']}:streamGenerateContent"
-                   f"?key={cfg['api_key']}&alt=sse")
+                   "?alt=sse")
             text, usage = self.pacer.post_stream(
                 url, body, headers, timeout=_timeout_for(cfg["base_url"]),
                 label=label, sse=True, extract=self._stream_extract)
             return (text,
                     _usage(usage.get("promptTokenCount"),
                             usage.get("candidatesTokenCount"), cfg["model"]))
-        url = (f"{cfg['base_url']}/models/{cfg['model']}:generateContent"
-               f"?key={cfg['api_key']}")
+        url = f"{cfg['base_url']}/models/{cfg['model']}:generateContent"
         payload = self.pacer.post_json(url, body, headers,
                                        timeout=_timeout_for(cfg["base_url"]),
                                        label=label)

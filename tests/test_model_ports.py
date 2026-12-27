@@ -440,7 +440,8 @@ class TestGoogleWire(EnvFixture):
             text, usage = port.complete("sys", "user", "gemini-x")
             self.assertTrue(stub.last["path"].startswith(
                 "/models/gemini-x:generateContent"))
-            self.assertIn("key=gk-test", stub.last["path"])
+            self.assertNotIn("gk-test", stub.last["path"])
+            self.assertEqual(stub.last["headers"]["x-goog-api-key"], "gk-test")
             self.assertEqual(stub.last["body"]["systemInstruction"]
                              ["parts"][0]["text"], "sys")
             self.assertEqual(usage, {"input_tokens": 9, "output_tokens": 4,

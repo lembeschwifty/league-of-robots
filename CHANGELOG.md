@@ -40,6 +40,8 @@ Dates are YYYY-MM-DD.
 ### Fixed
 - The DeepSeek adapter's default is no longer a retired model name. It is now
   `deepseek-v4-pro`, and streamed replies report their token counts.
+- The Gemini key is sent in a header, no longer in the web address, where it
+  could end up in logs.
 - A reply that is valid JSON but not an object, or a connection that breaks
   mid-reply, no longer crashes the run.
 - The Claude adapter works with current Claude models: it no longer sends a
