@@ -280,6 +280,14 @@ class TestDiscord(unittest.TestCase):
         self.assertTrue(all(0 < len(p["content"]) <= 2000 for p in parts))
         self.assertEqual(" ".join(p["content"] for p in parts).split(), text.split())
 
+    def test_paths_and_code_arrive_as_written(self):
+        post = discord.to_payloads(self.message("D:\\ and __init__, `D:\\`"))[0]
+        self.assertEqual(post["content"], "D:\\\\ and \\_\\_init\\_\\_, `D:\\`")
+
+    def test_replying_is_not_announced(self):
+        self.assertEqual(discord.to_payloads(
+            {"kind": "status", "event": "replying", "text": "x"}), [])
+
     def test_names_discord_refuses_are_changed(self):
         name = discord.to_payloads(self.message(name="Discord Clyde"))[0]["username"]
         self.assertNotRegex(name.lower(), "discord|clyde")

@@ -51,6 +51,14 @@ def _split(text: str, limit: int) -> list[str]:
     return parts + [text]
 
 
+def _literal(text: str) -> str:
+    """Keep paths and names readable: outside `code`, Discord would swallow
+    the backslash of D:\\ and underline __init__."""
+    parts = re.split(r"(```.*?```|`[^`\n]+`)", text, flags=re.S)
+    return "".join(p if i % 2 else p.replace("\\", "\\\\").replace("__", r"\_\_")
+                   for i, p in enumerate(parts))
+
+
 def _username(name: str) -> str:
     """Discord refuses names with these words, and names over 80 characters."""
     name = re.sub(r"discord|clyde", "robot", name, flags=re.I).strip()
@@ -59,6 +67,8 @@ def _username(name: str) -> str:
 
 def to_payloads(entry: dict[str, Any]) -> list[dict[str, Any]]:
     """The Discord messages for one chat entry."""
+    if entry.get("event") == "replying":
+        return []  # the answer follows; announcing each one doubles the chat
     base: dict[str, Any] = {
         # A robot's text can never ping @everyone or a person.
         "allowed_mentions": {"parse": []},
@@ -68,7 +78,7 @@ def to_payloads(entry: dict[str, Any]) -> list[dict[str, Any]]:
         if entry["role"] in AVATAR_ROLES:
             base["avatar_url"] = AVATARS.format(role=entry["role"])
         head = f"**@{entry['to_name']}** " if entry.get("to_name") else ""
-        text = head + entry["text"]
+        text = head + _literal(entry["text"])
     else:
         base["username"] = HARNESS_NAME
         text = entry["text"]
