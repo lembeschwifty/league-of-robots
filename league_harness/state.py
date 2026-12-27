@@ -11,6 +11,7 @@ debrief reports cost from data instead of estimates.
 
 import json
 import os
+import threading
 import time
 from typing import Any
 
@@ -28,6 +29,8 @@ class MissionState:
         self._stagesl_path = os.path.join(run_dir, "stages.jsonl")
         self._decisions_path = os.path.join(run_dir, "decisions.md")
         self._challenges_path = os.path.join(run_dir, "challenges.md")
+        self._notes_path = os.path.join(run_dir, "harness-notes.md")
+        self._lock = threading.Lock()  # design reviews arrive concurrently
         self.meta = {
             "mission": mission_name,
             "started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -67,9 +70,9 @@ class MissionState:
         return grouped
 
     def record_stage(self, entry: dict[str, Any]) -> None:
-        self.meta["stages"].append(entry)
         # O(1) durable append; the pretty stages.json is written at finalize.
-        with open(self._stagesl_path, "a", encoding="utf-8") as f:
+        with self._lock, open(self._stagesl_path, "a", encoding="utf-8") as f:
+            self.meta["stages"].append(entry)
             f.write(json.dumps(entry, separators=(",", ":"),
                                ensure_ascii=False) + "\n")
 
@@ -88,6 +91,16 @@ class MissionState:
             f"- **Question**: {question}\n- **Answer**: {answer}\n"
             f"- **Outcome**: {outcome}\n"
         ))
+
+    def record_harness_notes(self, stage: str, notes: list[str]) -> None:
+        """What reviewers say about the way of working (ADR-020)."""
+        if not notes:
+            return
+        if not os.path.exists(self._notes_path):
+            self._append(self._notes_path,
+                         f"# Notes on the harness - {self.meta['mission']}\n")
+        self._append(self._notes_path, f"\n## {stage}\n\n"
+                     + "".join(f"- {n}\n" for n in notes))
 
     def cost_summary(self) -> dict[str, Any]:
         """Sum metered usage across every recorded stage (ADR-008)."""

@@ -63,7 +63,8 @@ genuinely apply; omit them otherwise. Test authors also include
 "deliverable": string, the full test code. Be concise.
 """
 
-VERDICT_ROLES = frozenset({"reviewer", "security", "qa", "uat", "tester"})
+VERDICT_ROLES = frozenset({"reviewer", "security", "qa", "uat", "tester",
+                           "design-reviewer"})
 
 DEFAULT_MOCK_SUMMARY = {
     "architect": "Requirements clarified, design produced, acceptance criteria defined.",
@@ -300,7 +301,10 @@ class StageAdapter:
                 text = text[4:]
         try:
             output = json.loads(text)
-        except json.JSONDecodeError as e:
+            if not isinstance(output, dict):
+                raise ValueError("expected a JSON object, got a "
+                                 f"{type(output).__name__}")
+        except ValueError as e:
             # Lenient fallback: never crash the pipeline on a chatty model.
             output = {
                 "summary": content[:600],

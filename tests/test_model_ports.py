@@ -83,7 +83,9 @@ class EnvFixture(unittest.TestCase):
             "QWEN_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL",
             "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL",
             "GLM_API_KEY", "GLM_BASE_URL", "GLM_MODEL",
-            "KIMI_API_KEY", "KIMI_BASE_URL", "KIMI_MODEL"]
+            "KIMI_API_KEY", "KIMI_BASE_URL", "KIMI_MODEL",
+            "OPENAI_API_URL", "OPENAI_GPT_MODEL",
+            "OPENROUTER_API_KEY", "OPENROUTER_BASE_URL", "OPENROUTER_MODEL"]
 
     def setUp(self):
         self.saved = {v: os.environ.pop(v, None) for v in self.VARS}
@@ -108,11 +110,12 @@ def ok_json(summary="ok", verdict="GO"):
 
 
 class TestRegistry(EnvFixture):
-    def test_registry_has_the_sixteen_named_adapters(self):
+    def test_registry_has_the_named_adapters(self):
         self.assertEqual(sorted(ADAPTER_REGISTRY), sorted(
             ["mock", "mistral", "mistral-agents", "anthropic", "google",
              "huggingface", "ollama", "openai-compat", "openclaw", "vllm",
-             "llamacpp", "lmstudio", "qwen", "deepseek", "glm", "kimi"]))
+             "llamacpp", "lmstudio", "qwen", "deepseek", "glm", "kimi",
+             "openai", "openrouter"]))
 
     def test_open_source_local_designations(self):
         self.assertEqual(OPEN_SOURCE_LOCAL_ADAPTERS, (
@@ -121,7 +124,7 @@ class TestRegistry(EnvFixture):
 
     def test_list_adapters_dump_is_complete(self):
         rows = list_adapters()
-        self.assertEqual(len(rows), 16)
+        self.assertEqual(len(rows), 18)
         for row in rows:
             self.assertIn(row["adapter"], ADAPTER_REGISTRY)
             self.assertTrue(row["notes"])
@@ -174,10 +177,13 @@ class TestRegistry(EnvFixture):
         os.environ["DEEPSEEK_API_KEY"] = "k"
         os.environ["GLM_API_KEY"] = "k"
         os.environ["KIMI_API_KEY"] = "k"
+        os.environ["OPENAI_API_KEY"] = "k"
+        os.environ["OPENROUTER_API_KEY"] = "k"
+        os.environ["OPENROUTER_MODEL"] = "a/b"
         for name in ("mistral", "mistral-agents", "anthropic", "google",
                      "huggingface", "ollama", "openai-compat", "openclaw",
                      "vllm", "llamacpp", "lmstudio", "qwen", "deepseek",
-                     "glm", "kimi"):
+                     "glm", "kimi", "openai", "openrouter"):
             # Building an adapter never dials the network (openclaw resolves
             # to its localhost default and constructs); only a run does.
             adapter = build_adapter({"adapter": name})
@@ -271,6 +277,37 @@ class TestOpenAICompatWire(EnvFixture):
             self.assertEqual(stub.last["path"], "/chat/completions")
         finally:
             stub.close()
+
+
+class TestOpenAIWire(EnvFixture):
+    """api.openai.com, next to a separate openai-compat endpoint (ADR-020)."""
+
+    def test_it_ignores_the_settings_of_the_generic_adapter(self):
+        os.environ.update({"OPENAI_API_KEY": "k", "OPENAI_MODEL": "local-model",
+                           "OPENAI_BASE_URL": "http://localhost:8000/v1"})
+        cfg = build_port("openai").resolve_config()
+        self.assertEqual(cfg["base_url"], "https://api.openai.com/v1")
+        self.assertEqual(cfg["model"], ADAPTER_REGISTRY["openai"]["default_model"])
+
+    def test_no_temperature_and_streams_ask_for_token_counts(self):
+        os.environ.update({"OPENAI_API_KEY": "k", "LEAGUE_STREAM": "1"})
+        port = build_port("openai")
+        with mock.patch.object(port.pacer, "post_stream",
+                               return_value=(ok_json(), {})) as post:
+            port.complete("sys", "user")
+        body = post.call_args.args[1]
+        self.assertNotIn("temperature", body)
+        self.assertEqual(body["stream_options"], {"include_usage": True})
+
+    def test_other_services_keep_their_request(self):
+        os.environ.update({"MISTRAL_API_KEY": "k", "LEAGUE_STREAM": "1"})
+        port = build_port("mistral")
+        with mock.patch.object(port.pacer, "post_stream",
+                               return_value=(ok_json(), {})) as post:
+            port.complete("sys", "user")
+        body = post.call_args.args[1]
+        self.assertEqual(body["temperature"], 0.2)
+        self.assertNotIn("stream_options", body)
 
 
 class TestAnthropicWire(EnvFixture):
@@ -551,6 +588,10 @@ class TestStageAdapter(EnvFixture):
         out = StageAdapter._parse("blah blah not json", "ux", "ui")
         self.assertIn("parse_error", out)
         self.assertIn("not valid JSON", out["findings"][0])
+
+    def test_parse_json_that_is_not_an_object_falls_back(self):
+        out = StageAdapter._parse('["a finding"]', "reviewer", "s")
+        self.assertIn("parse_error", out)
 
     def test_mock_port_end_to_end_meters_zero(self):
         adapter = StageAdapter(MockPort("mock"))

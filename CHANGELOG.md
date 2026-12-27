@@ -14,6 +14,14 @@ Dates are YYYY-MM-DD.
 ## [Unreleased]
 
 ### Added
+- **Models from other providers can review the design** (ADR-020). List them
+  under `"design_panel"` in a mission. The robot writes a draft, each reviewer
+  reads it independently, and the robot answers every finding and delivers the
+  final version. The reviewers' notes on the harness itself are collected in
+  `harness-notes.md`. Off by default. Example:
+  `examples/missions/design-panel-mission.json`.
+- Two adapters, now 18: `openai` (api.openai.com) and `openrouter` (one key for
+  models of many providers).
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
   harness runs the builder's and Tinny Tim's unittest files after the test
   step. The real result decides the gate, and every later robot and the
@@ -30,6 +38,10 @@ Dates are YYYY-MM-DD.
   computer. Every run starts by naming the model it uses.
 
 ### Fixed
+- The DeepSeek adapter's default is no longer a retired model name. It is now
+  `deepseek-v4-pro`, and streamed replies report their token counts.
+- A reply that is valid JSON but not an object, or a connection that breaks
+  mid-reply, no longer crashes the run.
 - The Claude adapter works with current Claude models: it no longer sends a
   temperature, which they reject, and its default is no longer a retired model.
   Replies can be 64,000 tokens long (was 8,192). A reply that is cut off or

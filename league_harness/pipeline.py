@@ -15,6 +15,9 @@ security) run concurrently with their gates merged.
 
 ADR-016 repairs the handoffs: each role receives the work it depends on in
 full, and a failed gate replays every step between the fix and the check.
+
+ADR-020 adds the design panel: models from other providers review a design
+before the robot that wrote it delivers the final version.
 """
 
 import json
@@ -22,6 +25,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
+from . import design_panel
 from .adapters import AdapterError, build_adapter
 from .agents import (prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
@@ -235,6 +239,7 @@ def _validate_mission(mission: dict[str, Any]) -> None:
             raise ValueError(f"Every stage needs a name and a role; got: {s}")
     _validate_parallel_groups(stages)
     validate_gates(stages)
+    design_panel.validate(mission.get("design_panel"), stages)
 
 
 def _validate_prompt_mode(mission: dict[str, Any]) -> None:
@@ -320,7 +325,14 @@ class Pipeline:
         _validate_stage_roles(mission)
         _validate_prompt_mode(mission)
         _validate_run_tests(mission)
+        panel = mission.get("design_panel")
+        design_panel.validate(panel, self.stages)
         self.adapter = build_adapter(mission)
+        # Design panel (ADR-020): models from other providers review a draft.
+        self.reviewers = (design_panel.build_reviewers(
+            panel, offline=self.adapter.name == "mock") if panel else [])
+        self._panel_stages = (design_panel.panel_stages(panel, self.stages)
+                              if panel else set())
         # Real test runs (ADR-018). A mock mission delivers no code to run.
         self.test_runner = None
         if mission.get("run_tests") and self.adapter.name != "mock":
@@ -370,6 +382,12 @@ class Pipeline:
                 "stage": stage["name"], "role": stage["role"],
                 "attempt": 0, "output": entry["output"], "resumed": True,
             })
+            # Its draft and reviews were paid for too, so they stay counted.
+            for name, steps in previous.items():
+                if name.startswith(f"{stage['name']}/"):
+                    self.state.record_stage({
+                        **{k: v for k, v in steps[-1].items() if k != "seq"},
+                        "attempt": 0, "resumed": True})
 
     def run(self) -> dict[str, Any]:
         """Run the mission to completion, a blocking sign-off, or a bounce limit."""
@@ -527,9 +545,21 @@ class Pipeline:
             lines.append("Metered so far (stage: model, input/output tokens):")
             for name, out in self.outputs.items():
                 use = (out or {}).get("usage") or {}
-                lines.append(f"- {name}: {use.get('model', 'unknown')}, "
-                             f"{use.get('input_tokens', 0)}/"
-                             f"{use.get('output_tokens', 0)}")
+                review = (out or {}).get("design_review") or {}
+                steps = [(f"{name}, {step['step']}", step["usage"])
+                         for step in review.get("metered", [])]
+                if use or not steps:
+                    steps.append((name, use))
+                for step_name, used in steps:
+                    lines.append(f"- {step_name}: {used.get('model', 'unknown')}, "
+                                 f"{used.get('input_tokens', 0)}/"
+                                 f"{used.get('output_tokens', 0)}")
+            notes = [n for out in self.outputs.values() for n in
+                     ((out or {}).get("design_review") or {}).get("harness_notes", [])]
+            if notes:
+                lines.append("What the design reviewers said about our way of "
+                             "working (weigh it, they saw one step only):")
+                lines += [f"- {n}" for n in notes]
         real = self._last_test_run()
         if real and stage["role"] not in ("implementer", "tester"):
             lines.append(f"Real test run, done by the harness: {real['summary']}")
@@ -547,25 +577,109 @@ class Pipeline:
             task = f"{task}\n\nPRIOR FEEDBACK TO ADDRESS:\n{feedback}"
         context = {"mission": self.mission["name"],
                    "outputs": self._trimmed_context(stage)}
+        out = self._ask(self.adapter, stage["role"], system_prompt(
+            stage["role"], *self._prompt_args()), task, context, stage["name"],
+            # Per-stage model tiering (ADR-008); mission-level model is
+            # the default, env var the fallback inside the adapter.
+            stage.get("model") or self.mission.get("model"))
+        if out.get("adapter_error"):
+            return out
+        # Only the first version goes to the panel: a replay answers specific
+        # findings, and reviewing it again would multiply the cost.
+        if stage["name"] in self._panel_stages and not self._runs.get(stage["name"]):
+            out = self._review_design(stage, task, context, out)
+        if self.test_runner and stage["role"] == "tester":
+            self._run_tests(out)
+        return out
+
+    def _ask(self, adapter: Any, role: str, system: str, task: str,
+             context: dict[str, Any], stage: str,
+             model: str | None) -> dict[str, Any]:
+        """One model call. A failure becomes an output that no gate passes."""
         self._adapter_calls += 1
         try:
-            out = self.adapter.run_stage(
-                role=stage["role"], system_prompt=system_prompt(
-                    stage["role"], *self._prompt_args()),
-                task=task, context=context, stage=stage["name"],
-                # Per-stage model tiering (ADR-008); mission-level model is
-                # the default, env var the fallback inside the adapter.
-                model=stage.get("model") or self.mission.get("model"),
-            )
-            if self.test_runner and stage["role"] == "tester":
-                self._run_tests(out)
-            return out
+            return adapter.run_stage(role=role, system_prompt=system, task=task,
+                                     context=context, stage=stage, model=model)
         except AdapterError as e:
-            return {"role": stage["role"], "stage": stage["name"], "summary": str(e),
+            return {"role": role, "stage": stage, "summary": str(e),
                     "verdict": "NO-GO", "passed": False, "tests_passed": False,
                     "findings": [str(e)], "decisions": [], "challenges": [],
                     "artifacts": [], "adapter_error": True,
                     "usage": {"input_tokens": 0, "output_tokens": 0, "model": "error"}}
+
+    def _review_design(self, stage: dict[str, Any], task: str,
+                       context: dict[str, Any],
+                       draft: dict[str, Any]) -> dict[str, Any]:
+        """Draft, independent reviews by other models, final version (ADR-020).
+
+        A reviewer that fails never blocks the mission; the owner sees at
+        sign-off who did not answer.
+        """
+        name = stage["name"]
+        self.state.record_stage({"stage": f"{name}/draft", "role": stage["role"],
+                                 "attempt": 1, "output": draft})
+        with_draft = {**context, "outputs": {
+            **context["outputs"], "draft": self._for_context(draft)}}
+        review_task = design_panel.REVIEW_TASK.format(task=task)
+
+        def review(reviewer: dict[str, Any]) -> dict[str, Any]:
+            step = f"{name}/review by {reviewer['label']}"
+            out = self._ask(reviewer["adapter"], design_panel.REVIEWER_ROLE,
+                            design_panel.REVIEWER_PROMPT, review_task,
+                            with_draft, step, reviewer["model"])
+            # Recorded as it arrives, so a watcher sees each review live.
+            self.state.record_stage({"stage": step, "attempt": 1, "output": out,
+                                     "role": design_panel.REVIEWER_ROLE,
+                                     "reviewer": reviewer["label"]})
+            return out
+
+        with ThreadPoolExecutor(max_workers=len(self.reviewers)) as ex:
+            outs = list(ex.map(review, self.reviewers))
+        reviews = [(r["label"], out) for r, out in zip(self.reviewers, outs)]
+        usable = [(who, out) for who, out in reviews if design_panel.answered(out)]
+        notes = [f"{who}: {note}" for who, out in usable
+                 for note in design_panel.entries(out, "harness_notes")]
+        self.state.record_harness_notes(name, notes)
+        metered = [{"step": "draft", "usage": draft.get("usage") or {}},
+                   *({"step": f"review by {who}", "usage": out.get("usage") or {}}
+                     for who, out in reviews)]
+
+        final, revised = draft, None
+        if not usable:
+            result = "No review arrived, so this is the unreviewed draft."
+        elif not any(design_panel.entries(out, "findings") for _, out in usable):
+            result = "They found nothing to change."
+        else:
+            revised = self._ask(
+                self.adapter, stage["role"],
+                system_prompt(stage["role"], *self._prompt_args()),
+                design_panel.revision_task(task, usable), with_draft, name,
+                stage.get("model") or self.mission.get("model"))
+            if design_panel.answered(revised) and (
+                    revised.get("deliverable") or not draft.get("deliverable")):
+                final = revised
+                result = "The design was revised after their reviews."
+            else:
+                self.state.record_stage({"stage": f"{name}/failed revision",
+                                         "role": stage["role"], "attempt": 1,
+                                         "output": revised})
+                metered.append({"step": "failed revision",
+                                "usage": revised.get("usage") or {}})
+                result = ("The revision failed, so this is the draft and their "
+                          "findings are still open.")
+                revised, final = None, {**draft, "findings": [
+                    *design_panel.entries(draft, "findings"),
+                    *(f"Open, from {who}: {f}" for who, out in usable
+                      for f in design_panel.entries(out, "findings"))]}
+        if final is not revised:
+            # The draft's tokens are already recorded with the draft itself.
+            final = {**final, "usage": {}}
+        return {**final, "design_review": {
+            "reviewers": [{"reviewer": who, "answered": design_panel.answered(out),
+                           "verdict": out.get("verdict", ""),
+                           "findings": len(design_panel.entries(out, "findings"))}
+                          for who, out in reviews],
+            "result": result, "harness_notes": notes, "metered": metered}}
 
     def _last_test_run(self) -> dict[str, Any] | None:
         runs = [out["test_run"] for out in self.outputs.values()
@@ -632,9 +746,7 @@ class Pipeline:
         for name in reversed(self.outputs):
             out = self.outputs[name] or {}
             if name in full:
-                picked[name] = self._clamp_output(
-                    {k: v for k, v in out.items()
-                     if k not in ("decisions", "challenges", "usage")})
+                picked[name] = self._for_context(out)
             elif budget_left:
                 entry = {"summary": str(out.get("summary", ""))[:500],
                          "verdict": out.get("verdict", "")}
@@ -644,6 +756,13 @@ class Pipeline:
                 else:
                     picked[name] = entry
         return {name: picked[name] for name in self.outputs if name in picked}
+
+    @classmethod
+    def _for_context(cls, out: dict[str, Any]) -> dict[str, Any]:
+        """An output as the next robot sees it, without the paper trail."""
+        return cls._clamp_output(
+            {k: v for k, v in out.items()
+             if k not in ("decisions", "challenges", "usage", "design_review")})
 
     @staticmethod
     def _clamp_output(out: dict[str, Any]) -> dict[str, Any]:
@@ -703,4 +822,6 @@ class Pipeline:
             lines.append(f"- {name}: {out.get('summary', '')}")
             if out.get("test_run"):
                 lines.append(f"  Real test run: {out['test_run']['summary']}")
+            if out.get("design_review"):
+                lines.append(f"  {design_panel.summary_line(out['design_review'])}")
         return "\n".join(lines)

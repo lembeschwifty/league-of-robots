@@ -24,6 +24,7 @@ llamacpp and lmstudio are the open-source / local-model routes. Claude
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
@@ -114,6 +115,36 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
         "default_base_url": "https://generativelanguage.googleapis.com/v1beta",
         "default_model": "gemini-2.5-flash",
         "notes": "Google Gemini API (generateContent wire format).",
+    },
+    "openai": {
+        "kind": "openai",
+        "requires_key": True,
+        "open_source_local": False,
+        # Not OPENAI_BASE_URL / OPENAI_MODEL: those configure openai-compat,
+        # and a run can use both at once (ADR-020).
+        "base_url_env": "OPENAI_API_URL",
+        "key_env": "OPENAI_API_KEY",
+        "model_env": "OPENAI_GPT_MODEL",
+        "default_base_url": "https://api.openai.com/v1",
+        "default_model": "gpt-6.2-sol",
+        "temperature": None,  # OpenAI: leave it out for GPT-6 models
+        "stream_usage": True,
+        "notes": "OpenAI API (api.openai.com), Chat Completions.",
+    },
+    "openrouter": {
+        "kind": "openai",
+        "requires_key": True,
+        "open_source_local": False,
+        "base_url_env": "OPENROUTER_BASE_URL",
+        "key_env": "OPENROUTER_API_KEY",
+        "model_env": "OPENROUTER_MODEL",
+        "default_base_url": "https://openrouter.ai/api/v1",
+        "default_model": None,
+        "temperature": None,
+        "stream_usage": True,
+        "notes": "OpenRouter: one key for models of many providers. Set the "
+                 "model to an id from openrouter.ai/models, for example "
+                 "'openai/gpt-6.2-sol'.",
     },
     "huggingface": {
         "kind": "openai",
@@ -235,9 +266,11 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
         "base_url_env": "DEEPSEEK_BASE_URL",
         "key_env": "DEEPSEEK_API_KEY",
         "model_env": "DEEPSEEK_MODEL",
-        "default_base_url": "https://api.deepseek.com/v1",
-        "default_model": "deepseek-chat",
-        "notes": "DeepSeek via its OpenAI-compatible API.",
+        "default_base_url": "https://api.deepseek.com",
+        "default_model": "deepseek-v4-pro",
+        "stream_usage": True,
+        "notes": "DeepSeek via its OpenAI-compatible API. 'deepseek-flash' is "
+                 "the cheaper model.",
     },
     "glm": {
         "kind": "openai",
@@ -399,7 +432,7 @@ class Pacer:
                     continue
                 raise AdapterError(
                     f"{label} HTTP {e.code}: {e.read().decode()[:400]}") from e
-            except (TimeoutError, OSError) as e:
+            except (OSError, http.client.HTTPException) as e:
                 if attempt < self.max_retries:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
@@ -436,7 +469,7 @@ class Pacer:
                     continue
                 raise AdapterError(
                     f"{label} HTTP {e.code}: {e.read().decode()[:400]}") from e
-            except (TimeoutError, OSError) as e:
+            except (OSError, http.client.HTTPException) as e:
                 if attempt < self.max_retries:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
@@ -477,7 +510,7 @@ class Pacer:
                             break  # hard output cap: stop reading, stop paying
                     if usage_update:
                         usage.update(usage_update)
-        except (TimeoutError, OSError) as e:
+        except (OSError, http.client.HTTPException) as e:
             # A stream interrupted mid-generation is an honest failure: the
             # partial output is discarded and the error surfaces as an
             # AdapterError (the pipeline only catches AdapterError).
@@ -630,7 +663,7 @@ class MockPort(ModelPort):
 class OpenAICompatPort(ModelPort):
     """OpenAI Chat Completions wire format.
 
-    One transport for: mistral, openai-compat, qwen, deepseek, glm, kimi and
+    One transport for: mistral, openai, openrouter, openai-compat, qwen, deepseek, glm, kimi and
     OpenClaw's gateway endpoint. Differences are pure configuration
     (base URL, env-var names, default model) carried by the registry.
     """
@@ -647,8 +680,10 @@ class OpenAICompatPort(ModelPort):
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            "temperature": 0.2,
         }
+        temperature = self.spec.get("temperature", 0.2)
+        if temperature is not None:
+            body["temperature"] = temperature
         if cfg["model"] is None:
             del body["model"]  # OpenClaw gateway: routing, not model ids
         headers = {"Content-Type": "application/json"}
@@ -658,6 +693,9 @@ class OpenAICompatPort(ModelPort):
         label = f"adapter {self.name!r}"
         if streaming_enabled():
             body["stream"] = True
+            if self.spec.get("stream_usage"):
+                # These services count tokens in a stream only when asked.
+                body["stream_options"] = {"include_usage": True}
             text, usage = self.pacer.post_stream(
                 url, body, headers, timeout=_timeout_for(cfg["base_url"]),
                 label=label, sse=True, extract=self._stream_extract)
