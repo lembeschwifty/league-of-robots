@@ -30,6 +30,7 @@ from .adapters import AdapterError, build_adapter
 from .agents import (prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
 from .gates import evaluate_gate, GateError, validate_gates
+from .model_ports import OutOfCredit
 from .state import MissionState
 from .test_runner import (FILE_FORMAT, TESTER_NOTE, find_runner,
                           read_files)
@@ -331,6 +332,8 @@ class Pipeline:
         # Design panel (ADR-020): models from other providers review a draft.
         self.reviewers = (design_panel.build_reviewers(
             panel, offline=self.adapter.name == "mock") if panel else [])
+        self.stand_in = (design_panel.build_stand_in(
+            panel, offline=self.adapter.name == "mock") if panel else None)
         self._panel_stages = (design_panel.panel_stages(panel, self.stages)
                               if panel else set())
         # Real test runs (ADR-018). A mock mission delivers no code to run.
@@ -605,6 +608,7 @@ class Pipeline:
                     "verdict": "NO-GO", "passed": False, "tests_passed": False,
                     "findings": [str(e)], "decisions": [], "challenges": [],
                     "artifacts": [], "adapter_error": True,
+                    "out_of_credit": isinstance(e, OutOfCredit),
                     "usage": {"input_tokens": 0, "output_tokens": 0, "model": "error"}}
 
     def _review_design(self, stage: dict[str, Any], task: str,
@@ -613,7 +617,8 @@ class Pipeline:
         """Draft, independent reviews by other models, final version (ADR-020).
 
         A reviewer that fails never blocks the mission; the owner sees at
-        sign-off who did not answer.
+        sign-off who did not answer and why. When an account has no credit
+        left, the stand-in gives one review in its place.
         """
         name = stage["name"]
         self.state.record_stage({"stage": f"{name}/draft", "role": stage["role"],
@@ -636,6 +641,11 @@ class Pipeline:
         with ThreadPoolExecutor(max_workers=len(self.reviewers)) as ex:
             outs = list(ex.map(review, self.reviewers))
         reviews = [(r["label"], out) for r, out in zip(self.reviewers, outs)]
+        unpaid = [who for who, out in reviews if out.get("out_of_credit")]
+        if unpaid and self.stand_in:
+            stand_in = {**self.stand_in, "label":
+                        f"{self.stand_in['label']}, for {' and '.join(unpaid)}"}
+            reviews.append((stand_in["label"], review(stand_in)))
         usable = [(who, out) for who, out in reviews if design_panel.answered(out)]
         notes = [f"{who}: {note}" for who, out in usable
                  for note in design_panel.entries(out, "harness_notes")]
@@ -676,6 +686,7 @@ class Pipeline:
             final = {**final, "usage": {}}
         return {**final, "design_review": {
             "reviewers": [{"reviewer": who, "answered": design_panel.answered(out),
+                           "problem": design_panel.problem(out),
                            "verdict": out.get("verdict", ""),
                            "findings": len(design_panel.entries(out, "findings"))}
                           for who, out in reviews],

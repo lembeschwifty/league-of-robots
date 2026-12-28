@@ -17,6 +17,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
+from league_harness.model_ports import OutOfCredit
 from league_harness.adapters import (AdapterError, StageAdapter,
                                      build_adapter)
 from league_harness.model_ports import (ADAPTER_REGISTRY, MockPort,
@@ -256,7 +257,8 @@ class TestOpenAICompatWire(EnvFixture):
         with mock.patch("league_harness.model_ports.time.sleep"), \
                 self.assertRaises(AdapterError) as caught:
             port.complete("sys", "user", "m")
-        return str(caught.exception), len(RecordingHandler.requests)
+        self.error = caught.exception
+        return str(self.error), len(RecordingHandler.requests)
 
     def test_giving_up_says_what_the_service_answered(self):
         for stream in ("0", "1"):
@@ -272,6 +274,19 @@ class TestOpenAICompatWire(EnvFixture):
                             "message": "You have no credits"}}, 3)
         self.assertIn("no credits", message)
         self.assertEqual(calls, 1)
+
+    def test_an_account_that_cannot_pay_is_told_apart(self):
+        for status, text, unpaid in (
+                (402, "Insufficient Balance", True),
+                (400, "Your credit balance is too low", True),
+                (429, "You exceeded your current quota", True),
+                (429, "Too many requests", False),
+                (503, "overloaded", False)):
+            for stream in ("0", "1"):
+                with self.subTest(status=status, text=text, stream=stream):
+                    os.environ["LEAGUE_STREAM"] = stream
+                    self.call_failing(status, {"error": text}, 2)
+                    self.assertEqual(isinstance(self.error, OutOfCredit), unpaid)
 
     def test_content_parts_are_normalized(self):
         stub = StubServer()

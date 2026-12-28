@@ -6,6 +6,9 @@ each finding and delivers the final version. One author keeps the design
 coherent; reviewers from other model families catch what the author's own
 family tends to miss.
 
+When a reviewer's account has no credit left, one stand-in (Mistral unless the
+mission names another) reviews in its place.
+
 Reviewers also say what in the harness made the work harder (an unclear
 brief, missing context). Those notes are collected for the mission owner.
 """
@@ -15,11 +18,12 @@ from typing import Any
 
 from .adapters import build_adapter
 from .agents import BASE_STANDING_ORDERS, HARNESS_NOTE
-from .model_ports import ADAPTER_REGISTRY
+from .model_ports import ADAPTER_REGISTRY, AdapterError
 
 DEFAULT_STAGES = ("architect", "prototype")
 REVIEWER_ROLE = "design-reviewer"
 MAX_REVIEWERS = 6
+DEFAULT_STAND_IN = {"adapter": "mistral"}
 
 REVIEWER_PROMPT = f"""\
 You are a visiting design reviewer for the League of Robots. Another member \
@@ -77,28 +81,35 @@ def label(reviewer: dict[str, Any]) -> str:
     return reviewer["adapter"] + (f" ({model})" if model else "")
 
 
+def _check_reviewer(r: Any) -> None:
+    if (not isinstance(r, dict) or set(r) - {"adapter", "model"}
+            or r.get("adapter") not in ADAPTER_REGISTRY):
+        raise ValueError(
+            f"Invalid design reviewer {r!r}: use an 'adapter' from "
+            f"{sorted(ADAPTER_REGISTRY)} and, optionally, a 'model'.")
+    if "model" in r and (not isinstance(r["model"], str) or not r["model"].strip()):
+        raise ValueError(f"Design reviewer {r!r}: 'model' must be a "
+                         "non-empty string or omitted.")
+
+
 def validate(panel: Any, stages: list[dict[str, Any]]) -> None:
     """Fail before the run starts, not at the first design step."""
     if panel is None:
         return
-    if not isinstance(panel, dict) or set(panel) - {"reviewers", "stages"}:
+    if not isinstance(panel, dict) or set(panel) - {
+            "reviewers", "stages", "stand_in"}:
         raise ValueError(
             "'design_panel' must be an object with 'reviewers' and, "
-            "optionally, 'stages'.")
+            "optionally, 'stages' and 'stand_in'.")
     reviewers = panel.get("reviewers")
     if not isinstance(reviewers, list) or not 1 <= len(reviewers) <= MAX_REVIEWERS:
         raise ValueError(
             f"'design_panel' needs 1 to {MAX_REVIEWERS} 'reviewers', for "
             'example [{"adapter": "openai"}, {"adapter": "mistral"}].')
     for r in reviewers:
-        if (not isinstance(r, dict) or set(r) - {"adapter", "model"}
-                or r.get("adapter") not in ADAPTER_REGISTRY):
-            raise ValueError(
-                f"Invalid design reviewer {r!r}: use an 'adapter' from "
-                f"{sorted(ADAPTER_REGISTRY)} and, optionally, a 'model'.")
-        if "model" in r and (not isinstance(r["model"], str) or not r["model"].strip()):
-            raise ValueError(f"Design reviewer {r!r}: 'model' must be a "
-                             "non-empty string or omitted.")
+        _check_reviewer(r)
+    if panel.get("stand_in", False) is not False:
+        _check_reviewer(panel["stand_in"])
     labels = [label(r) for r in reviewers]
     if len(labels) != len(set(labels)):
         raise ValueError(f"The same design reviewer is listed twice: {labels}")
@@ -138,6 +149,23 @@ def build_reviewers(panel: dict[str, Any], offline: bool) -> list[dict[str, Any]
     return built
 
 
+def build_stand_in(panel: dict[str, Any], offline: bool) -> dict[str, Any] | None:
+    """Who reviews when another reviewer's account has no credit left. None
+    when that provider already reviews: asking it twice adds nothing."""
+    chosen = panel.get("stand_in", DEFAULT_STAND_IN)
+    if (offline or chosen is False
+            or chosen["adapter"] in {r["adapter"] for r in panel["reviewers"]}):
+        return None
+    try:
+        adapter = build_adapter(dict(chosen))
+    except AdapterError:
+        if "stand_in" in panel:
+            raise
+        return None  # nobody asked for the default, so its key is optional
+    return {"label": label(chosen), "model": chosen.get("model"),
+            "adapter": adapter}
+
+
 def entries(output: dict[str, Any], key: str) -> list[str]:
     """A list field as clean strings; models sometimes send one string or
     objects instead."""
@@ -149,6 +177,18 @@ def entries(output: dict[str, Any], key: str) -> list[str]:
 
 def answered(output: dict[str, Any]) -> bool:
     return not output.get("adapter_error") and "parse_error" not in output
+
+
+def problem(output: dict[str, Any]) -> str:
+    """Why a reviewer is missing, in a few words; "" when it answered."""
+    if answered(output):
+        return ""
+    if output.get("out_of_credit"):
+        return "out of credit"
+    if output.get("adapter_error"):
+        reason = " ".join(output["summary"].split())
+        return "no answer, " + (reason[:150] + "..." if len(reason) > 150 else reason)
+    return "no usable answer"
 
 
 def revision_task(task: str, reviews: list[tuple[str, dict[str, Any]]]) -> str:
@@ -164,7 +204,7 @@ def summary_line(review: dict[str, Any]) -> str:
     parts = []
     for r in review["reviewers"]:
         if not r["answered"]:
-            parts.append(f"{r['reviewer']}: no usable answer")
+            parts.append(f"{r['reviewer']}: {r['problem']}")
         else:
             n = r["findings"]
             parts.append(f"{r['reviewer']}: {n} finding{'' if n == 1 else 's'}")

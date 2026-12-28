@@ -71,6 +71,9 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(_model_line(pipeline.adapter, mission.get("model")))
     for r in pipeline.reviewers:
         print(_model_line(r["adapter"], r["model"], "design reviewer"))
+    if pipeline.stand_in:
+        print(_model_line(pipeline.stand_in["adapter"], pipeline.stand_in["model"],
+                          "stand-in if a reviewer has no credit"))
 
     try:
         result = pipeline.run()

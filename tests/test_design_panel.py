@@ -15,6 +15,7 @@ from unittest import mock
 
 from league_harness import cli, design_panel
 from league_harness.adapters import AdapterError
+from league_harness.model_ports import OutOfCredit
 from league_harness.pipeline import Pipeline, load_mission
 
 EXAMPLE = Path(__file__).parent.parent / "examples/missions/design-panel-mission.json"
@@ -61,16 +62,21 @@ class PanelFixture(unittest.TestCase):
         self.addCleanup(self.dir.cleanup)
         self.seen = []
 
-    def run_panel(self, reviewers, lead_answer=lead, resume=False, **mission):
+    def run_panel(self, reviewers, lead_answer=lead, resume=False,
+                  stand_in=None, **mission):
         """Run with a fake lead and one fake per reviewer: {adapter: answer}."""
         self.lead = Fake("lead", lead_answer)
         self.fakes = {n: Fake(n, a) for n, a in reviewers.items()}
+        if stand_in:
+            self.fakes["mistral"] = Fake("mistral", stand_in)
         spec = {"name": "panel", "description": "d", "stages": STAGES,
                 "adapter": "lead", "design_panel": {
                     "reviewers": [{"adapter": n} for n in reviewers],
                     "stages": ["architect"]}, **mission}
 
         def build(config):
+            if config["adapter"] == "mistral" and "mistral" not in self.fakes:
+                raise AdapterError("needs MISTRAL_API_KEY")
             return self.fakes.get(config["adapter"], self.lead)
 
         def sign(question, summary):
@@ -152,7 +158,8 @@ class TestFailures(PanelFixture):
                             "mistral": lambda c: reply(findings=["x"])})
         self.assertEqual(p.outputs["architect"]["deliverable"], "FINAL DESIGN")
         self.assertNotIn("402", self.lead.calls[1]["task"])
-        self.assertIn("openai: no usable answer; mistral: 1 finding)", self.seen[0])
+        self.assertIn("openai: no answer, HTTP 402: no credit; "
+                      "mistral: 1 finding)", self.seen[0])
 
     def test_the_owner_sees_that_no_review_arrived(self):
         p = self.run_panel({"openai": self.fail})
@@ -179,6 +186,50 @@ class TestFailures(PanelFixture):
     def test_a_failed_draft_is_not_sent_for_review(self):
         self.run_panel({"openai": lambda c: reply()}, self.fail)
         self.assertEqual(self.fakes["openai"].calls, [])
+
+
+class TestOutOfCredit(PanelFixture):
+    def broke(self, call):
+        raise OutOfCredit("HTTP 402: add credit")
+
+    def test_mistral_steps_in_once_for_everyone_without_credit(self):
+        p = self.run_panel({"openai": self.broke, "deepseek": self.broke},
+                           stand_in=lambda c: reply(findings=["x"]))
+        self.assertEqual(p.outputs["architect"]["deliverable"], "FINAL DESIGN")
+        self.assertEqual(len(self.fakes["mistral"].calls), 1)
+        self.assertIn("(openai: out of credit; deepseek: out of credit; "
+                      "mistral, for openai and deepseek: 1 finding)", self.seen[0])
+        self.assertIn("architect/review by mistral, for openai and deepseek",
+                      self.recorded(p))
+
+    def test_mistral_does_not_review_twice(self):
+        self.run_panel({"openai": self.broke, "mistral": lambda c: reply()})
+        self.assertEqual(len(self.fakes["mistral"].calls), 1)
+        self.assertIn("(openai: out of credit; mistral: 0 findings)", self.seen[0])
+
+    def test_the_others_carry_on_when_mistral_has_no_credit_either(self):
+        p = self.run_panel({"openai": self.broke,
+                            "google": lambda c: reply(findings=["x"])},
+                           stand_in=self.broke)
+        self.assertEqual(p.outputs["architect"]["deliverable"], "FINAL DESIGN")
+        self.assertIn("mistral, for openai: out of credit", self.seen[0])
+
+    def test_no_stand_in_for_other_failures_or_without_a_key(self):
+        def busy(call):
+            raise AdapterError("HTTP 503: busy")
+        self.run_panel({"openai": busy}, stand_in=lambda c: reply())
+        self.assertEqual(self.fakes["mistral"].calls, [])
+        p = self.run_panel({"openai": self.broke})
+        self.assertEqual(p.result["status"], "complete")
+
+    def test_a_mission_can_name_another_stand_in_or_none(self):
+        panel = {"reviewers": [{"adapter": "openai"}]}
+        with mock.patch("league_harness.design_panel.build_adapter"):
+            named = design_panel.build_stand_in(
+                {**panel, "stand_in": {"adapter": "google"}}, offline=False)
+            self.assertEqual(named["label"], "google")
+            self.assertIsNone(design_panel.build_stand_in(
+                {**panel, "stand_in": False}, offline=False))
 
 
 class TestPaperTrail(PanelFixture):
@@ -225,6 +276,8 @@ class TestSpec(unittest.TestCase):
                       {"reviewers": [{"adapter": "openai", "model": ""}]},
                       {"reviewers": [{"adapter": "openai", "api_key": "k"}]},
                       {"reviewers": [good, good]},
+                      {"reviewers": [good], "stand_in": {"adapter": "nobody"}},
+                      {"reviewers": [good], "stand_in": None},
                       {"reviewers": [good], "stages": ["missing"]},
                       {"reviewers": [good], "stages": ["qa"]},
                       {"reviewers": [good], "stages": ["signoff"]}):

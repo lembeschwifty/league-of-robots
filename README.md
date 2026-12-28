@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 248-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 254-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -117,7 +117,11 @@ If you don't set a model variable, each provider falls back to a sensible defaul
 }
 ```
 
-The robot writes a draft. Each reviewer reads it without seeing the other reviews. The robot then accepts or declines every finding, with a reason, and delivers the final version. You read the reviews in `stages.jsonl`, the answers in `challenges.md`, and what the reviewers found unclear about the harness itself in `harness-notes.md`. Each reviewer needs its own key and is billed by its provider. Try it without keys:
+The robot writes a draft. Each reviewer reads it without seeing the other reviews. The robot then accepts or declines every finding, with a reason, and delivers the final version. You read the reviews in `stages.jsonl`, the answers in `challenges.md`, and what the reviewers found unclear about the harness itself in `harness-notes.md`. Each reviewer needs its own key and is billed by its provider.
+
+If a reviewer's account runs out of credit, the work goes on. Mistral reviews in its place if it is not already on the list and `MISTRAL_API_KEY` is set, and your next sign-off says who was missing and why. Choose another stand-in with `"stand_in": {"adapter": "google"}` in the `design_panel`, or none with `"stand_in": false`.
+
+Try it without keys:
 
 ```bash
 python -m league_harness.cli run examples/missions/design-panel-mission.json --adapter mock --auto-approve

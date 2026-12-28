@@ -39,6 +39,10 @@ class AdapterError(Exception):
     """Raised when an adapter cannot be resolved or a port fails."""
 
 
+class OutOfCredit(AdapterError):
+    """The account cannot pay for the call: no credit, or a used-up plan."""
+
+
 # Used when a mission names no adapter (ADR-019). LEAGUE_ADAPTER changes it
 # for one computer without editing any mission.
 DEFAULT_ADAPTER = "anthropic"
@@ -394,9 +398,18 @@ def _timeout_for(base_url: str) -> int:
 # ---------------------------------------------------------------------------
 
 def _out_of_credit(reason: str) -> bool:
-    """OpenAI reports an empty balance as 429, like a rate limit, but waiting
-    does not help."""
-    return "insufficient_quota" in reason or "credit_balance_exhausted" in reason
+    """Waiting does not help here. HTTP 402 is the common answer; OpenAI sends
+    429, like a rate limit, and Claude sends 400."""
+    return reason.startswith("HTTP 402") or any(sign in reason for sign in (
+        "insufficient_quota", "credit_balance_exhausted",
+        "credit balance is too low"))
+
+
+def _refusal(reason: str, message: str) -> AdapterError:
+    # A quota that is still used up after every retry will not clear soon.
+    used_up = reason.startswith("HTTP 429") and "quota" in reason.lower()
+    kind = OutOfCredit if _out_of_credit(reason) or used_up else AdapterError
+    return kind(message)
 
 
 class Pacer:
@@ -437,14 +450,14 @@ class Pacer:
                 if e.code in RETRY_STATUSES and not _out_of_credit(reason):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
-                raise AdapterError(f"{label} {reason}") from e
+                raise _refusal(reason, f"{label} {reason}") from e
             except (OSError, http.client.HTTPException) as e:
                 if attempt < self.max_retries:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise AdapterError(f"{label} timed out: {e}") from e
-        raise AdapterError(
-            f"{label} still failing after {self.max_retries} attempts. "
+        raise _refusal(
+            reason, f"{label} still failing after {self.max_retries} attempts. "
             f"Last answer: {reason}")
 
     def post_stream(self, url: str, body: dict[str, Any], headers: dict[str, str],
@@ -475,16 +488,16 @@ class Pacer:
                 if e.code in RETRY_STATUSES and not _out_of_credit(reason):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
-                raise AdapterError(f"{label} {reason}") from e
+                raise _refusal(reason, f"{label} {reason}") from e
             except (OSError, http.client.HTTPException) as e:
                 if attempt < self.max_retries:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise AdapterError(f"{label} timed out: {e}") from e
         else:
-            raise AdapterError(
-                f"{label} still failing after {self.max_retries} attempts. "
-            f"Last answer: {reason}")
+            raise _refusal(
+                reason, f"{label} still failing after {self.max_retries} "
+                f"attempts. Last answer: {reason}")
 
         cap = max_output_chars()
         text_parts: list[str] = []
