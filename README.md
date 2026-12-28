@@ -102,7 +102,7 @@ The program deliberately spaces out its API calls and waits politely when the se
 
 That includes free local models: with Ollama, vLLM, llama.cpp or LM Studio (all named adapters), the whole team runs on your own machine at no cost, with no data leaving it.
 
-If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-opus-5-6`, `gemini-2.5-flash`, `Qwen/Qwen3-32B` (Hugging Face), `qwen-max`, `deepseek-v4-pro`, `gpt-6.2-sol`, `glm-5.3-flash`, or `kimi-k3`. For Ollama, vLLM, llama.cpp and LM Studio you must tell it which local model is served (`OLLAMA_MODEL`, `VLLM_MODEL`, `LLAMACPP_MODEL`, `LMSTUDIO_MODEL`, or the mission's `model` field); OpenRouter needs `OPENROUTER_MODEL` or that field too; for `mistral-agents` you must set the agent id (`MISTRAL_AGENT_ID`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
+If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-opus-5-6`, `gemini-4-hydrogen`, `Qwen/Qwen3-32B` (Hugging Face), `qwen-max`, `deepseek-v4-pro`, `gpt-6.2-sol`, `glm-5.3-flash`, or `kimi-k3`. For Ollama, vLLM, llama.cpp and LM Studio you must tell it which local model is served (`OLLAMA_MODEL`, `VLLM_MODEL`, `LLAMACPP_MODEL`, `LMSTUDIO_MODEL`, or the mission's `model` field); OpenRouter needs `OPENROUTER_MODEL` or that field too; for `mistral-agents` you must set the agent id (`MISTRAL_AGENT_ID`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
 
 **Several models can work on the design together.** Add a `design_panel` to a mission, and models from other providers review the design and the prototype before you see them:
 
@@ -111,7 +111,8 @@ If you don't set a model variable, each provider falls back to a sensible defaul
   "reviewers": [
     {"adapter": "openai"},
     {"adapter": "mistral"},
-    {"adapter": "deepseek"}
+    {"adapter": "deepseek"},
+    {"adapter": "google"}
   ]
 }
 ```

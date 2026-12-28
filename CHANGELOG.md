@@ -40,6 +40,9 @@ Dates are YYYY-MM-DD.
 ### Fixed
 - The DeepSeek adapter's default is no longer a retired model name. It is now
   `deepseek-v4-pro`, and streamed replies report their token counts.
+- The Gemini adapter's default model is now `gemini-4-hydrogen`; Google no longer
+  offers the old default to new users. Thinking tokens, which Google bills, are
+  now counted.
 - The Gemini key is sent in a header, no longer in the web address, where it
   could end up in logs.
 - A reply that is valid JSON but not an object, or a connection that breaks

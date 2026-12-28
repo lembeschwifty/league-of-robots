@@ -432,7 +432,8 @@ class TestGoogleWire(EnvFixture):
             RecordingHandler.responses = [{"status": 200, "body": {
                 "candidates": [{"content": {"parts": [{"text": ok_json()}]}}],
                 "usageMetadata": {"promptTokenCount": 9,
-                                  "candidatesTokenCount": 4}}}]
+                                  "candidatesTokenCount": 4,
+                                  "thoughtsTokenCount": 6}}}]
             os.environ["GOOGLE_BASE_URL"] = stub.url
             os.environ["GEMINI_API_KEY"] = "gk-test"
             port = build_port("google")
@@ -444,7 +445,7 @@ class TestGoogleWire(EnvFixture):
             self.assertEqual(stub.last["headers"]["x-goog-api-key"], "gk-test")
             self.assertEqual(stub.last["body"]["systemInstruction"]
                              ["parts"][0]["text"], "sys")
-            self.assertEqual(usage, {"input_tokens": 9, "output_tokens": 4,
+            self.assertEqual(usage, {"input_tokens": 9, "output_tokens": 10,
                                      "model": "gemini-x"})
             self.assertEqual(json.loads(text)["passed"], True)
         finally:

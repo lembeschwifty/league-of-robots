@@ -257,7 +257,7 @@ class TestKeysAndDemo(unittest.TestCase):
     def test_the_demo_needs_no_key_for_any_reviewer(self):
         code, out, _ = self.run_cli("--adapter", "mock")
         self.assertEqual(code, 0)
-        self.assertEqual(out.count("design reviewer: mock"), 3)
+        self.assertEqual(out.count("design reviewer: mock"), 4)
 
     def test_a_missing_reviewer_key_stops_before_the_first_call(self):
         code, _, err = self.run_cli(ANTHROPIC_API_KEY="k", OPENAI_API_KEY="k")

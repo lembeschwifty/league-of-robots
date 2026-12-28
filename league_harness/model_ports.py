@@ -113,7 +113,7 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
         "key_env": "GEMINI_API_KEY",
         "model_env": "GOOGLE_MODEL",
         "default_base_url": "https://generativelanguage.googleapis.com/v1beta",
-        "default_model": "gemini-2.5-flash",
+        "default_model": "gemini-4-hydrogen",
         "notes": "Google Gemini API (generateContent wire format).",
     },
     "openai": {
@@ -914,8 +914,7 @@ class GooglePort(ModelPort):
                 url, body, headers, timeout=_timeout_for(cfg["base_url"]),
                 label=label, sse=True, extract=self._stream_extract)
             return (text,
-                    _usage(usage.get("promptTokenCount"),
-                            usage.get("candidatesTokenCount"), cfg["model"]))
+                    self._norm_usage(usage, cfg["model"]))
         url = f"{cfg['base_url']}/models/{cfg['model']}:generateContent"
         payload = self.pacer.post_json(url, body, headers,
                                        timeout=_timeout_for(cfg["base_url"]),
@@ -928,8 +927,7 @@ class GooglePort(ModelPort):
                 f"Unexpected {self.name} response shape: {e}") from e
         text = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
         return (text,
-                _usage(usage.get("promptTokenCount"),
-                       usage.get("candidatesTokenCount"), cfg["model"]))
+                self._norm_usage(usage, cfg["model"]))
 
     @staticmethod
     def _stream_extract(chunk: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -943,11 +941,17 @@ class GooglePort(ModelPort):
             pass
         usage_update: dict[str, Any] = {}
         if chunk.get("usageMetadata"):
-            usage_update = {
-                "promptTokenCount": chunk["usageMetadata"].get("promptTokenCount"),
-                "candidatesTokenCount": chunk["usageMetadata"].get("candidatesTokenCount"),
-            }
+            usage_update = {k: v for k, v in chunk["usageMetadata"].items()
+                            if v is not None}
         return piece, usage_update
+
+    @staticmethod
+    def _norm_usage(usage: dict[str, Any], model: str | None) -> dict[str, Any]:
+        """Gemini counts its thinking apart from the answer; both are billed
+        as output."""
+        return _usage(usage.get("promptTokenCount"),
+                      (usage.get("candidatesTokenCount") or 0)
+                      + (usage.get("thoughtsTokenCount") or 0), model)
 
 
 class OllamaPort(ModelPort):

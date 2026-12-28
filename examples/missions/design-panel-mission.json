@@ -8,7 +8,8 @@
     "reviewers": [
       {"adapter": "openai", "model": "gpt-6.2-sol"},
       {"adapter": "mistral", "model": "mistral-large-4-0"},
-      {"adapter": "deepseek", "model": "deepseek-v4-pro"}
+      {"adapter": "deepseek", "model": "deepseek-v4-pro"},
+      {"adapter": "google", "model": "gemini-4-hydrogen"}
     ]
   }
 }
