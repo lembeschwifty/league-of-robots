@@ -71,9 +71,10 @@ def cmd_run(args: argparse.Namespace) -> int:
     print(_model_line(pipeline.adapter, mission.get("model")))
     for r in pipeline.reviewers:
         print(_model_line(r["adapter"], r["model"], "design reviewer"))
-    if pipeline.stand_in:
-        print(_model_line(pipeline.stand_in["adapter"], pipeline.stand_in["model"],
-                          "stand-in if a reviewer has no credit"))
+    for n, b in enumerate(pipeline.backups, 1):
+        who = f"backup {n} if credit runs out"
+        print(_model_line(b["adapter"], b["model"], who) if b["adapter"]
+              else f"{who}: {b['label']}, not set up ({b['missing']})")
 
     try:
         result = pipeline.run()

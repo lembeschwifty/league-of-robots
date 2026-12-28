@@ -6,8 +6,8 @@ each finding and delivers the final version. One author keeps the design
 coherent; reviewers from other model families catch what the author's own
 family tends to miss.
 
-When a reviewer's account has no credit left, one stand-in (Mistral unless the
-mission names another) reviews in its place.
+When a reviewer's account has no credit left, one of the mission's backups
+reviews in its place (ADR-021).
 
 Reviewers also say what in the harness made the work harder (an unclear
 brief, missing context). Those notes are collected for the mission owner.
@@ -18,12 +18,11 @@ from typing import Any
 
 from .adapters import build_adapter
 from .agents import BASE_STANDING_ORDERS, HARNESS_NOTE
-from .model_ports import ADAPTER_REGISTRY, AdapterError
+from .backups import check_entry, label
 
 DEFAULT_STAGES = ("architect", "prototype")
 REVIEWER_ROLE = "design-reviewer"
 MAX_REVIEWERS = 6
-DEFAULT_STAND_IN = {"adapter": "mistral"}
 
 REVIEWER_PROMPT = f"""\
 You are a visiting design reviewer for the League of Robots. Another member \
@@ -76,40 +75,21 @@ anything that would need a new approval.
 - "deliverable" is the complete final version, not a list of changes."""
 
 
-def label(reviewer: dict[str, Any]) -> str:
-    model = reviewer.get("model")
-    return reviewer["adapter"] + (f" ({model})" if model else "")
-
-
-def _check_reviewer(r: Any) -> None:
-    if (not isinstance(r, dict) or set(r) - {"adapter", "model"}
-            or r.get("adapter") not in ADAPTER_REGISTRY):
-        raise ValueError(
-            f"Invalid design reviewer {r!r}: use an 'adapter' from "
-            f"{sorted(ADAPTER_REGISTRY)} and, optionally, a 'model'.")
-    if "model" in r and (not isinstance(r["model"], str) or not r["model"].strip()):
-        raise ValueError(f"Design reviewer {r!r}: 'model' must be a "
-                         "non-empty string or omitted.")
-
-
 def validate(panel: Any, stages: list[dict[str, Any]]) -> None:
     """Fail before the run starts, not at the first design step."""
     if panel is None:
         return
-    if not isinstance(panel, dict) or set(panel) - {
-            "reviewers", "stages", "stand_in"}:
+    if not isinstance(panel, dict) or set(panel) - {"reviewers", "stages"}:
         raise ValueError(
             "'design_panel' must be an object with 'reviewers' and, "
-            "optionally, 'stages' and 'stand_in'.")
+            "optionally, 'stages'.")
     reviewers = panel.get("reviewers")
     if not isinstance(reviewers, list) or not 1 <= len(reviewers) <= MAX_REVIEWERS:
         raise ValueError(
             f"'design_panel' needs 1 to {MAX_REVIEWERS} 'reviewers', for "
             'example [{"adapter": "openai"}, {"adapter": "mistral"}].')
     for r in reviewers:
-        _check_reviewer(r)
-    if panel.get("stand_in", False) is not False:
-        _check_reviewer(panel["stand_in"])
+        check_entry(r, "design reviewer")
     labels = [label(r) for r in reviewers]
     if len(labels) != len(set(labels)):
         raise ValueError(f"The same design reviewer is listed twice: {labels}")
@@ -144,26 +124,9 @@ def build_reviewers(panel: dict[str, Any], offline: bool) -> list[dict[str, Any]
     built = []
     for r in panel["reviewers"]:
         config = {"adapter": "mock"} if offline else dict(r)
-        built.append({"label": label(r), "model": r.get("model"),
+        built.append({"label": label(r), "name": r["adapter"], "model": r.get("model"),
                       "adapter": build_adapter(config)})
     return built
-
-
-def build_stand_in(panel: dict[str, Any], offline: bool) -> dict[str, Any] | None:
-    """Who reviews when another reviewer's account has no credit left. None
-    when that provider already reviews: asking it twice adds nothing."""
-    chosen = panel.get("stand_in", DEFAULT_STAND_IN)
-    if (offline or chosen is False
-            or chosen["adapter"] in {r["adapter"] for r in panel["reviewers"]}):
-        return None
-    try:
-        adapter = build_adapter(dict(chosen))
-    except AdapterError:
-        if "stand_in" in panel:
-            raise
-        return None  # nobody asked for the default, so its key is optional
-    return {"label": label(chosen), "model": chosen.get("model"),
-            "adapter": adapter}
 
 
 def entries(output: dict[str, Any], key: str) -> list[str]:

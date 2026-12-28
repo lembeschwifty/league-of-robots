@@ -402,7 +402,7 @@ def _out_of_credit(reason: str) -> bool:
     429, like a rate limit, and Claude sends 400."""
     return reason.startswith("HTTP 402") or any(sign in reason for sign in (
         "insufficient_quota", "credit_balance_exhausted",
-        "credit balance is too low"))
+        "credit balance is too low", "reached your specified API usage limits"))
 
 
 def _refusal(reason: str, message: str) -> AdapterError:

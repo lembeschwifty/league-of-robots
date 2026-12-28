@@ -25,7 +25,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
-from . import design_panel
+from . import backups, design_panel
 from .adapters import AdapterError, build_adapter
 from .agents import (prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
@@ -241,6 +241,7 @@ def _validate_mission(mission: dict[str, Any]) -> None:
     _validate_parallel_groups(stages)
     validate_gates(stages)
     design_panel.validate(mission.get("design_panel"), stages)
+    backups.validate(mission)
 
 
 def _validate_prompt_mode(mission: dict[str, Any]) -> None:
@@ -328,12 +329,13 @@ class Pipeline:
         _validate_run_tests(mission)
         panel = mission.get("design_panel")
         design_panel.validate(panel, self.stages)
+        backups.validate(mission)
         self.adapter = build_adapter(mission)
+        # Who takes over when an account runs out of credit (ADR-021).
+        self.backups = backups.build(mission, self.adapter.name)
         # Design panel (ADR-020): models from other providers review a draft.
         self.reviewers = (design_panel.build_reviewers(
             panel, offline=self.adapter.name == "mock") if panel else [])
-        self.stand_in = (design_panel.build_stand_in(
-            panel, offline=self.adapter.name == "mock") if panel else None)
         self._panel_stages = (design_panel.panel_stages(panel, self.stages)
                               if panel else set())
         # Real test runs (ADR-018). A mock mission delivers no code to run.
@@ -580,11 +582,7 @@ class Pipeline:
             task = f"{task}\n\nPRIOR FEEDBACK TO ADDRESS:\n{feedback}"
         context = {"mission": self.mission["name"],
                    "outputs": self._trimmed_context(stage)}
-        out = self._ask(self.adapter, stage["role"], system_prompt(
-            stage["role"], *self._prompt_args()), task, context, stage["name"],
-            # Per-stage model tiering (ADR-008); mission-level model is
-            # the default, env var the fallback inside the adapter.
-            stage.get("model") or self.mission.get("model"))
+        out = self._ask_robot(stage, task, context)
         if out.get("adapter_error"):
             return out
         # Only the first version goes to the panel: a replay answers specific
@@ -594,6 +592,35 @@ class Pipeline:
         if self.test_runner and stage["role"] == "tester":
             self._run_tests(out)
         return out
+
+    def _ask_robot(self, stage: dict[str, Any], task: str,
+                   context: dict[str, Any]) -> dict[str, Any]:
+        """The robot's own work, by the mission's adapter or, when that
+        account has no credit left, by the first backup that answers."""
+        def ask(adapter: Any, model: str | None) -> dict[str, Any]:
+            return self._ask(adapter, stage["role"], system_prompt(
+                stage["role"], *self._prompt_args()), task, context,
+                stage["name"], model)
+
+        # Per-stage model tiering (ADR-008); mission-level model is the
+        # default, env var the fallback inside the adapter.
+        out = ask(self.adapter, stage.get("model") or self.mission.get("model"))
+        if not out.get("out_of_credit"):
+            return out
+        tried = []
+        for backup in self.backups:
+            if not backup["adapter"]:
+                tried.append(f"{backup['label']}: not set up")
+                continue
+            other = ask(backup["adapter"], backup["model"])
+            if not other.get("adapter_error"):
+                return {**other, "stand_in": {
+                    "by": backup["label"], "name": backup["name"],
+                    "for": self.adapter.name}}
+            tried.append(f"{backup['label']}: {design_panel.problem(other)}")
+        reason = (f"{out['summary']} No backup could take over"
+                  + (f" ({'; '.join(tried)})." if tried else "."))
+        return {**out, "summary": reason, "findings": [reason]}
 
     def _ask(self, adapter: Any, role: str, system: str, task: str,
              context: dict[str, Any], stage: str,
@@ -618,7 +645,7 @@ class Pipeline:
 
         A reviewer that fails never blocks the mission; the owner sees at
         sign-off who did not answer and why. When an account has no credit
-        left, the stand-in gives one review in its place.
+        left, the first backup that answers gives one review in its place.
         """
         name = stage["name"]
         self.state.record_stage({"stage": f"{name}/draft", "role": stage["role"],
@@ -642,10 +669,21 @@ class Pipeline:
             outs = list(ex.map(review, self.reviewers))
         reviews = [(r["label"], out) for r, out in zip(self.reviewers, outs)]
         unpaid = [who for who, out in reviews if out.get("out_of_credit")]
-        if unpaid and self.stand_in:
-            stand_in = {**self.stand_in, "label":
-                        f"{self.stand_in['label']}, for {' and '.join(unpaid)}"}
-            reviews.append((stand_in["label"], review(stand_in)))
+        on_panel = {r["name"]: False for r in self.reviewers}
+        for r, out in zip(self.reviewers, outs):
+            on_panel[r["name"]] |= design_panel.answered(out)
+        author = (draft.get("stand_in") or {}).get("name", self.adapter.name)
+        for backup in self.backups if unpaid else []:
+            if on_panel.get(backup["name"]):
+                break  # it already reviews, and asking it twice adds nothing
+            if (backup["name"] in on_panel or backup["name"] == author
+                    or not backup["adapter"]):
+                continue
+            who = f"{backup['label']}, for {' and '.join(unpaid)}"
+            out = review({**backup, "label": who})
+            reviews.append((who, out))
+            if design_panel.answered(out):
+                break
         usable = [(who, out) for who, out in reviews if design_panel.answered(out)]
         notes = [f"{who}: {note}" for who, out in usable
                  for note in design_panel.entries(out, "harness_notes")]
@@ -660,11 +698,8 @@ class Pipeline:
         elif not any(design_panel.entries(out, "findings") for _, out in usable):
             result = "They found nothing to change."
         else:
-            revised = self._ask(
-                self.adapter, stage["role"],
-                system_prompt(stage["role"], *self._prompt_args()),
-                design_panel.revision_task(task, usable), with_draft, name,
-                stage.get("model") or self.mission.get("model"))
+            revised = self._ask_robot(
+                stage, design_panel.revision_task(task, usable), with_draft)
             if design_panel.answered(revised) and (
                     revised.get("deliverable") or not draft.get("deliverable")):
                 final = revised
@@ -773,7 +808,8 @@ class Pipeline:
         """An output as the next robot sees it, without the paper trail."""
         return cls._clamp_output(
             {k: v for k, v in out.items()
-             if k not in ("decisions", "challenges", "usage", "design_review")})
+             if k not in ("decisions", "challenges", "usage", "design_review",
+                          "stand_in")})
 
     @staticmethod
     def _clamp_output(out: dict[str, Any]) -> dict[str, Any]:
@@ -831,6 +867,9 @@ class Pipeline:
         lines = [f"Mission: {self.mission['name']}"]
         for name, out in self.outputs.items():
             lines.append(f"- {name}: {out.get('summary', '')}")
+            if out.get("stand_in"):
+                lines.append(f"  Done by {out['stand_in']['by']}, because "
+                             f"{out['stand_in']['for']} is out of credit.")
             if out.get("test_run"):
                 lines.append(f"  Real test run: {out['test_run']['summary']}")
             if out.get("design_review"):

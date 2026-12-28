@@ -20,9 +20,10 @@ Dates are YYYY-MM-DD.
   final version. The reviewers' notes on the harness itself are collected in
   `harness-notes.md`. Off by default. Example:
   `examples/missions/design-panel-mission.json`.
-- When a design reviewer's account is out of credit, Mistral reviews in its
-  place (`"stand_in"` changes that), and the next sign-off says who was missing
-  and why.
+- **Backup models** (ADR-021): when an account runs out of credit, Mistral
+  takes over the step, then DeepSeek if Mistral fails. This covers the robots'
+  own work and the design reviewers. The next sign-off says who did what and
+  why. `"backups"` in a mission changes the list.
 - Two adapters, now 18: `openai` (api.openai.com) and `openrouter` (one key for
   models of many providers).
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the

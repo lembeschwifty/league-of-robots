@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 254-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 261-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -104,6 +104,8 @@ That includes free local models: with Ollama, vLLM, llama.cpp or LM Studio (all 
 
 If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-opus-5-6`, `gemini-4-hydrogen`, `Qwen/Qwen3-32B` (Hugging Face), `qwen-max`, `deepseek-v4-pro`, `gpt-6.2-sol`, `glm-5.3-flash`, or `kimi-k3`. For Ollama, vLLM, llama.cpp and LM Studio you must tell it which local model is served (`OLLAMA_MODEL`, `VLLM_MODEL`, `LLAMACPP_MODEL`, `LMSTUDIO_MODEL`, or the mission's `model` field); OpenRouter needs `OPENROUTER_MODEL` or that field too; for `mistral-agents` you must set the agent id (`MISTRAL_AGENT_ID`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
 
+**If an account runs out of credit, the work goes on.** Mistral takes over the step, and DeepSeek if Mistral fails too. This covers the robots' own work and the design reviewers below. Each backup needs its own key (`MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`); without one it is skipped. The run names the backups when it starts, and your next sign-off says who did what and why. The mission's own model takes over again as soon as it has credit. Choose others with `"backups": [{"adapter": "google"}]` in the mission, or none with `"backups": []`.
+
 **Several models can work on the design together.** Add a `design_panel` to a mission, and models from other providers review the design and the prototype before you see them:
 
 ```json
@@ -118,8 +120,6 @@ If you don't set a model variable, each provider falls back to a sensible defaul
 ```
 
 The robot writes a draft. Each reviewer reads it without seeing the other reviews. The robot then accepts or declines every finding, with a reason, and delivers the final version. You read the reviews in `stages.jsonl`, the answers in `challenges.md`, and what the reviewers found unclear about the harness itself in `harness-notes.md`. Each reviewer needs its own key and is billed by its provider.
-
-If a reviewer's account runs out of credit, the work goes on. Mistral reviews in its place if it is not already on the list and `MISTRAL_API_KEY` is set, and your next sign-off says who was missing and why. Choose another stand-in with `"stand_in": {"adapter": "google"}` in the `design_panel`, or none with `"stand_in": false`.
 
 Try it without keys:
 

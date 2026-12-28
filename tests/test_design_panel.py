@@ -13,7 +13,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from league_harness import cli, design_panel
+from league_harness import backups, cli, design_panel
 from league_harness.adapters import AdapterError
 from league_harness.model_ports import OutOfCredit
 from league_harness.pipeline import Pipeline, load_mission
@@ -63,27 +63,28 @@ class PanelFixture(unittest.TestCase):
         self.seen = []
 
     def run_panel(self, reviewers, lead_answer=lead, resume=False,
-                  stand_in=None, **mission):
+                  backups=None, **mission):
         """Run with a fake lead and one fake per reviewer: {adapter: answer}."""
         self.lead = Fake("lead", lead_answer)
         self.fakes = {n: Fake(n, a) for n, a in reviewers.items()}
-        if stand_in:
-            self.fakes["mistral"] = Fake("mistral", stand_in)
+        self.fakes.update({n: Fake(n, a) for n, a in (backups or {}).items()})
         spec = {"name": "panel", "description": "d", "stages": STAGES,
                 "adapter": "lead", "design_panel": {
                     "reviewers": [{"adapter": n} for n in reviewers],
                     "stages": ["architect"]}, **mission}
 
         def build(config):
-            if config["adapter"] == "mistral" and "mistral" not in self.fakes:
-                raise AdapterError("needs MISTRAL_API_KEY")
-            return self.fakes.get(config["adapter"], self.lead)
+            name = config["adapter"]
+            if name != "lead" and name not in self.fakes:
+                raise AdapterError(f"{name} needs a key")
+            return self.fakes.get(name, self.lead)
 
         def sign(question, summary):
             self.seen.append(summary)
             return True
 
         with mock.patch("league_harness.pipeline.build_adapter", build), \
+                mock.patch("league_harness.backups.build_adapter", build), \
                 mock.patch("league_harness.design_panel.build_adapter", build):
             p = Pipeline(spec, self.dir.name, sign, resume=resume)
         p.result = p.run()
@@ -188,48 +189,110 @@ class TestFailures(PanelFixture):
         self.assertEqual(self.fakes["openai"].calls, [])
 
 
-class TestOutOfCredit(PanelFixture):
-    def broke(self, call):
-        raise OutOfCredit("HTTP 402: add credit")
+def broke(call):
+    raise OutOfCredit("HTTP 402: add credit")
 
-    def test_mistral_steps_in_once_for_everyone_without_credit(self):
-        p = self.run_panel({"openai": self.broke, "deepseek": self.broke},
-                           stand_in=lambda c: reply(findings=["x"]))
+
+def busy(call):
+    raise AdapterError("HTTP 503: busy")
+
+
+class TestReviewerOutOfCredit(PanelFixture):
+    def test_the_first_backup_steps_in_once_for_everyone(self):
+        p = self.run_panel({"openai": broke, "google": broke}, backups={
+            "mistral": lambda c: reply(findings=["x"]), "deepseek": lead})
         self.assertEqual(p.outputs["architect"]["deliverable"], "FINAL DESIGN")
         self.assertEqual(len(self.fakes["mistral"].calls), 1)
-        self.assertIn("(openai: out of credit; deepseek: out of credit; "
-                      "mistral, for openai and deepseek: 1 finding)", self.seen[0])
-        self.assertIn("architect/review by mistral, for openai and deepseek",
+        self.assertEqual(self.fakes["deepseek"].calls, [])
+        self.assertIn("(openai: out of credit; google: out of credit; "
+                      "mistral, for openai and google: 1 finding)", self.seen[0])
+        self.assertIn("architect/review by mistral, for openai and google",
                       self.recorded(p))
 
-    def test_mistral_does_not_review_twice(self):
-        self.run_panel({"openai": self.broke, "mistral": lambda c: reply()})
-        self.assertEqual(len(self.fakes["mistral"].calls), 1)
-        self.assertIn("(openai: out of credit; mistral: 0 findings)", self.seen[0])
+    def test_the_next_backup_steps_in_when_the_first_fails(self):
+        for failure in (broke, busy):
+            with self.subTest(failure=failure):
+                self.seen = []
+                self.run_panel({"openai": broke}, backups={
+                    "mistral": failure, "deepseek": lambda c: reply()})
+                self.assertIn("mistral, for openai: ", self.seen[0])
+                self.assertIn("deepseek, for openai: 0 findings", self.seen[0])
 
-    def test_the_others_carry_on_when_mistral_has_no_credit_either(self):
-        p = self.run_panel({"openai": self.broke,
+    def test_a_backup_that_already_reviews_is_not_asked_twice(self):
+        self.run_panel({"openai": broke, "mistral": lambda c: reply()},
+                       backups={"deepseek": lambda c: reply()})
+        self.assertEqual(len(self.fakes["mistral"].calls), 1)
+        self.assertEqual(self.fakes["deepseek"].calls, [])
+        self.run_panel({"openai": broke, "mistral": broke},
+                       backups={"deepseek": lambda c: reply()})
+        self.assertEqual(len(self.fakes["mistral"].calls), 1)
+        self.assertEqual(len(self.fakes["deepseek"].calls), 1)
+
+    def test_the_others_carry_on_when_no_backup_can(self):
+        p = self.run_panel({"openai": broke,
                             "google": lambda c: reply(findings=["x"])},
-                           stand_in=self.broke)
+                           backups={"mistral": broke})
         self.assertEqual(p.outputs["architect"]["deliverable"], "FINAL DESIGN")
         self.assertIn("mistral, for openai: out of credit", self.seen[0])
 
-    def test_no_stand_in_for_other_failures_or_without_a_key(self):
-        def busy(call):
-            raise AdapterError("HTTP 503: busy")
-        self.run_panel({"openai": busy}, stand_in=lambda c: reply())
+    def test_other_failures_do_not_call_a_backup(self):
+        self.run_panel({"openai": busy}, backups={"mistral": lambda c: reply()})
         self.assertEqual(self.fakes["mistral"].calls, [])
-        p = self.run_panel({"openai": self.broke})
-        self.assertEqual(p.result["status"], "complete")
 
-    def test_a_mission_can_name_another_stand_in_or_none(self):
-        panel = {"reviewers": [{"adapter": "openai"}]}
-        with mock.patch("league_harness.design_panel.build_adapter"):
-            named = design_panel.build_stand_in(
-                {**panel, "stand_in": {"adapter": "google"}}, offline=False)
-            self.assertEqual(named["label"], "google")
-            self.assertIsNone(design_panel.build_stand_in(
-                {**panel, "stand_in": False}, offline=False))
+
+class TestRobotsOutOfCredit(PanelFixture):
+    """The robots' own work moves to a backup as well (ADR-021)."""
+
+    def test_the_first_backup_does_the_work_and_the_owner_sees_it(self):
+        p = self.run_panel({"google": lambda c: reply()}, broke, model="lead-model",
+                           backups={"mistral": lead, "deepseek": lead})
+        self.assertEqual(p.result["status"], "complete")
+        self.assertEqual(self.fakes["deepseek"].calls, [])
+        self.assertIn("Done by mistral, because lead is out of credit.", self.seen[0])
+        # The mission's model belongs to its own adapter, not to the backup.
+        self.assertIsNone(self.fakes["mistral"].calls[0]["model"])
+        build = next(c for c in self.fakes["mistral"].calls
+                     if c["stage"] == "implementer")
+        self.assertNotIn("stand_in", build["context"]["outputs"]["architect"])
+
+    def test_the_last_backup_takes_over_when_the_first_fails(self):
+        for failure in (broke, busy):
+            with self.subTest(failure=failure):
+                p = self.run_panel({"google": lambda c: reply()}, broke,
+                                   backups={"mistral": failure, "deepseek": lead})
+                self.assertEqual(p.result["status"], "complete")
+                self.assertEqual(p.outputs["qa"]["stand_in"]["by"], "deepseek")
+
+    def test_the_missions_own_model_returns_once_it_has_credit(self):
+        answers = iter([broke])
+        p = self.run_panel({"google": lambda c: reply()},
+                           lambda c: next(answers, lead)(c),
+                           backups={"mistral": lead})
+        self.assertEqual(len(self.fakes["mistral"].calls), 1)
+        self.assertNotIn("stand_in", p.outputs["implementer"])
+
+    def test_other_failures_stay_with_the_missions_own_model(self):
+        self.run_panel({"google": lambda c: reply()}, busy,
+                       backups={"mistral": lead})
+        self.assertEqual(self.fakes["mistral"].calls, [])
+
+    def test_the_reason_is_clear_when_no_backup_can(self):
+        p = self.run_panel({"google": lambda c: reply()}, broke,
+                           backups={"mistral": broke})
+        self.assertNotEqual(p.result["status"], "complete")
+        self.assertIn("No backup could take over (mistral: out of credit; "
+                      "deepseek: not set up)", p.outputs["qa"]["summary"])
+
+    def test_bad_backups_are_rejected(self):
+        for chosen in ("mistral", None, [{"adapter": "nobody"}],
+                       [{"adapter": "mock"}], [{"adapter": "openai", "model": ""}]):
+            with self.subTest(chosen=chosen), self.assertRaises(ValueError):
+                backups.validate({"backups": chosen})
+        backups.validate({"backups": []})
+        self.assertEqual(backups.build({"backups": []}, "anthropic"), [])
+
+    def test_the_offline_demo_has_no_backups(self):
+        self.assertEqual(backups.build({}, "mock"), [])
 
 
 class TestPaperTrail(PanelFixture):
@@ -276,8 +339,6 @@ class TestSpec(unittest.TestCase):
                       {"reviewers": [{"adapter": "openai", "model": ""}]},
                       {"reviewers": [{"adapter": "openai", "api_key": "k"}]},
                       {"reviewers": [good, good]},
-                      {"reviewers": [good], "stand_in": {"adapter": "nobody"}},
-                      {"reviewers": [good], "stand_in": None},
                       {"reviewers": [good], "stages": ["missing"]},
                       {"reviewers": [good], "stages": ["qa"]},
                       {"reviewers": [good], "stages": ["signoff"]}):
