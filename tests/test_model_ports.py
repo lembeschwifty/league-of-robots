@@ -246,6 +246,33 @@ class TestOpenAICompatWire(EnvFixture):
         finally:
             stub.close()
 
+    def call_failing(self, status, body, retries):
+        stub = StubServer()
+        self.addCleanup(stub.close)
+        RecordingHandler.responses = [{"status": status, "body": body}] * retries
+        os.environ["OPENAI_BASE_URL"] = stub.url
+        port = build_port("openai-compat")
+        port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=retries)
+        with mock.patch("league_harness.model_ports.time.sleep"), \
+                self.assertRaises(AdapterError) as caught:
+            port.complete("sys", "user", "m")
+        return str(caught.exception), len(RecordingHandler.requests)
+
+    def test_giving_up_says_what_the_service_answered(self):
+        for stream in ("0", "1"):
+            os.environ["LEAGUE_STREAM"] = stream
+            message, calls = self.call_failing(503, {"error": "overloaded"}, 2)
+            self.assertIn("503", message)
+            self.assertIn("overloaded", message)
+            self.assertEqual(calls, 2)
+
+    def test_an_empty_balance_is_not_retried(self):
+        message, calls = self.call_failing(
+            429, {"error": {"code": "insufficient_quota",
+                            "message": "You have no credits"}}, 3)
+        self.assertIn("no credits", message)
+        self.assertEqual(calls, 1)
+
     def test_content_parts_are_normalized(self):
         stub = StubServer()
         try:

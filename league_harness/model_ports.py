@@ -393,6 +393,12 @@ def _timeout_for(base_url: str) -> int:
 # Shared transport helpers: pacing, backoff, one JSON POST.
 # ---------------------------------------------------------------------------
 
+def _out_of_credit(reason: str) -> bool:
+    """OpenAI reports an empty balance as 429, like a rate limit, but waiting
+    does not help."""
+    return "insufficient_quota" in reason or "credit_balance_exhausted" in reason
+
+
 class Pacer:
     """Minimum interval between requests (owner's pace-and-space preference).
 
@@ -427,18 +433,19 @@ class Pacer:
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
                     return json.load(resp)
             except urllib.error.HTTPError as e:
-                if e.code in RETRY_STATUSES:
+                reason = f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"
+                if e.code in RETRY_STATUSES and not _out_of_credit(reason):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
-                raise AdapterError(
-                    f"{label} HTTP {e.code}: {e.read().decode()[:400]}") from e
+                raise AdapterError(f"{label} {reason}") from e
             except (OSError, http.client.HTTPException) as e:
                 if attempt < self.max_retries:
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise AdapterError(f"{label} timed out: {e}") from e
         raise AdapterError(
-            f"{label} still failing after {self.max_retries} attempts")
+            f"{label} still failing after {self.max_retries} attempts. "
+            f"Last answer: {reason}")
 
     def post_stream(self, url: str, body: dict[str, Any], headers: dict[str, str],
                     timeout: int = REMOTE_TIMEOUT_SECONDS,
@@ -464,11 +471,11 @@ class Pacer:
                 resp = urllib.request.urlopen(req, timeout=timeout)
                 break
             except urllib.error.HTTPError as e:
-                if e.code in RETRY_STATUSES:
+                reason = f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"
+                if e.code in RETRY_STATUSES and not _out_of_credit(reason):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
-                raise AdapterError(
-                    f"{label} HTTP {e.code}: {e.read().decode()[:400]}") from e
+                raise AdapterError(f"{label} {reason}") from e
             except (OSError, http.client.HTTPException) as e:
                 if attempt < self.max_retries:
                     time.sleep(min(30.0, 2.0 ** attempt))
@@ -476,7 +483,8 @@ class Pacer:
                 raise AdapterError(f"{label} timed out: {e}") from e
         else:
             raise AdapterError(
-                f"{label} still failing after {self.max_retries} attempts")
+                f"{label} still failing after {self.max_retries} attempts. "
+            f"Last answer: {reason}")
 
         cap = max_output_chars()
         text_parts: list[str] = []

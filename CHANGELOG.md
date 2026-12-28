@@ -43,6 +43,8 @@ Dates are YYYY-MM-DD.
 - The Gemini adapter's default model is now `gemini-4-hydrogen`; Google no longer
   offers the old default to new users. Thinking tokens, which Google bills, are
   now counted.
+- When a service keeps failing, the error now says what it answered. An empty
+  balance at OpenAI stops at once instead of being retried.
 - The Gemini key is sent in a header, no longer in the web address, where it
   could end up in logs.
 - A reply that is valid JSON but not an object, or a connection that breaks
