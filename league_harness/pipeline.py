@@ -27,7 +27,8 @@ from typing import Any, Callable
 from .adapters import AdapterError, build_adapter
 from .agents import (ROLES, prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
-from .chat import DEFAULT_REPLIES, MAX_REPLIES, OWNER_POST_LIMIT, TeamChat
+from .chat import (DEFAULT_FORUMS, DEFAULT_REPLIES, GENERAL, MAX_REPLIES,
+                   OWNER_POST_LIMIT, PURPOSE_LIMIT, TeamChat)
 from .discord import post_id
 from .gates import evaluate_gate, GateError, validate_gates
 from .state import MissionState
@@ -278,20 +279,47 @@ def _validate_chat(mission: dict[str, Any]) -> None:
             "the most answers robots may give each other after one step.")
     if not isinstance(mission.get("chat_model", ""), str):
         raise ValueError("'chat_model' must be the name of a model.")
-    post = mission.get("chat_owner_post")
-    if post is None:
-        return
-    if (not isinstance(post, dict) or set(post) - {"text", "link"}
-            or not isinstance(post.get("text"), str) or not post["text"].strip()):
-        raise ValueError("'chat_owner_post' must be an object with the post's "
-                         "\"text\" and, for Discord, its \"link\".")
-    if len(post["text"]) > OWNER_POST_LIMIT:
-        raise ValueError("'chat_owner_post' is too long: at most "
-                         f"{OWNER_POST_LIMIT} characters.")
-    if "link" in post and not post_id(post["link"]):
-        raise ValueError("'chat_owner_post' has a \"link\" that is not a "
-                         "Discord post link. In Discord, right-click the post "
-                         "and choose Copy Link.")
+    _validate_forums(mission)
+
+
+def _validate_forums(mission: dict[str, Any]) -> None:
+    forums = mission.get("chat_forums", DEFAULT_FORUMS)
+    if not isinstance(forums, dict):
+        raise ValueError("'chat_forums' must map each forum's name to its "
+                         "\"purpose\" and, if you like, your \"post\" there.")
+    for name, forum in forums.items():
+        where = f"'chat_forums' entry '{name}'"
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", name) or name == GENERAL:
+            raise ValueError(f"{where}: a name is 1 to 32 lowercase letters, "
+                             "digits and hyphens, and not 'general', which is "
+                             "the main channel.")
+        if not isinstance(forum, dict) or set(forum) - {"purpose", "post"}:
+            raise ValueError(f"{where} must be an object with \"purpose\" and, "
+                             "if you like, \"post\".")
+        purpose = forum.get("purpose")
+        if (not isinstance(purpose, str) or not purpose.strip()
+                or len(purpose) > PURPOSE_LIMIT):
+            raise ValueError(f"{where} needs a \"purpose\" of at most "
+                             f"{PURPOSE_LIMIT} characters: what belongs there.")
+        post = forum.get("post")
+        if post is None:
+            continue
+        if (not isinstance(post, dict) or set(post) - {"text", "link"}
+                or not isinstance(post.get("text"), str)
+                or not 0 < len(post["text"].strip()) <= OWNER_POST_LIMIT):
+            raise ValueError(f"{where}: \"post\" must have the \"text\" of your "
+                             f"post, at most {OWNER_POST_LIMIT} characters, and, "
+                             "for Discord, its \"link\".")
+        if "link" in post and not post_id(post["link"]):
+            raise ValueError(f"{where}: the \"link\" is not a Discord post "
+                             "link. In Discord, right-click the post and choose "
+                             "Copy Link.")
+    if mission.get("chat_forum") is not None and (
+            not isinstance(mission["chat_forum"], str)
+            or mission["chat_forum"] not in forums):
+        raise ValueError("'chat_forum' must name one of the forums in "
+                         "'chat_forums'. Without it, all talk stays in the "
+                         "main channel.")
 
 
 def _validate_stage_roles(mission: dict[str, Any]) -> None:
@@ -390,7 +418,9 @@ class Pipeline:
         self._chat_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
         if mission.get("chat"):
             self.chat = TeamChat(run_dir, self._chat_members(), chat_listener,
-                                 resume, mission.get("chat_owner_post"))
+                                 resume,
+                                 mission.get("chat_forums", DEFAULT_FORUMS),
+                                 mission.get("chat_forum") or "", self._chat_ask)
         if resume:
             self._seed_from_previous_run()
 
@@ -670,24 +700,38 @@ class Pipeline:
                    "The work so far (your own latest step in full, the others "
                    f"in short):\n{work}")
         try:
-            content, usage = self.adapter.chat(
+            content, usage = self._chat_call(
                 role, system_prompt(role, *self._prompt_args()),
                 self.chat.turn_prompt(role, questions, context),
-                self.mission.get("chat_model") or self.mission.get("model"))
+                f"chat after {stage}")
         except AdapterError:
             # A missing answer is not worth a mission: the question stays in
             # the transcript for the next steps.
             self._tell("trouble", f"{self._member(role)} could not reply: the "
                                   "model did not answer.", stage)
             return [], ""
+        return self.chat.read_turn(content), str(usage.get("model") or "")
+
+    def _chat_ask(self, system: str, prompt: str) -> str:
+        """The check of one message before it enters a forum. "" when the
+        model does not answer, which keeps the message out."""
+        try:
+            return self._chat_call("supervisor", system, prompt, "forum check")[0]
+        except AdapterError:
+            return ""
+
+    def _chat_call(self, role: str, system: str, prompt: str,
+                   record: str) -> tuple[str, dict[str, Any]]:
+        content, usage = self.adapter.chat(
+            role, system, prompt,
+            self.mission.get("chat_model") or self.mission.get("model"))
         self._chat_usage["calls"] += 1
         for key in ("input_tokens", "output_tokens"):
             self._chat_usage[key] += int(usage.get(key) or 0)
         # Metered like a step, under a name that no mission step can have.
-        self.state.record_stage({"stage": f"chat after {stage}", "role": role,
-                                 "attempt": self._runs.get(stage, 1),
+        self.state.record_stage({"stage": record, "role": role, "attempt": 1,
                                  "output": {"usage": usage}})
-        return self.chat.read_turn(content), str(usage.get("model") or "")
+        return content, usage
 
     def _prompt_args(self) -> tuple[Any, Any, str]:
         return (self.mission.get("roles"), self.mission.get("extra_orders"),
@@ -711,7 +755,7 @@ class Pipeline:
                              f"{use.get('input_tokens', 0)}/"
                              f"{use.get('output_tokens', 0)}")
             if self._chat_usage["calls"]:
-                lines.append(f"- team chat, {self._chat_usage['calls']} replies: "
+                lines.append(f"- team chat, {self._chat_usage['calls']} replies and checks: "
                              f"{self._chat_usage['input_tokens']}/"
                              f"{self._chat_usage['output_tokens']}")
         real = self._last_test_run()

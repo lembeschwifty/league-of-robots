@@ -128,7 +128,7 @@ class MockAdapter:
 
     def chat(self, role: str, system_prompt: str, prompt: str,
              model: str | None = None) -> tuple[str, dict[str, Any]]:
-        return demo_reply(role), {"input_tokens": 0, "output_tokens": 0,
+        return demo_reply(role, prompt), {"input_tokens": 0, "output_tokens": 0,
                                   "model": "mock"}
 
 

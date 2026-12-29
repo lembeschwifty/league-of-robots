@@ -234,58 +234,143 @@ class TestTopics(unittest.TestCase):
         self.assertIn("Tinny Tim [topic: Rounding]: Hi", self.chat.transcript())
 
 
-class TestOwnerPost(unittest.TestCase):
-    POST = {"text": "Cite {every} claim.",
-            "link": "https://discord.com/channels/1/555/555"}
+FORUMS = {"research": {"purpose": "Findings from {daily} research.",
+                       "post": {"text": "Cite {every} claim.",
+                                "link": "https://discord.com/channels/1/555/555"}},
+          "design": {"purpose": "How the tools look and feel."}}
+
+
+class TestForums(unittest.TestCase):
+    """The owner's hard rule: every robot acknowledges what each forum is for,
+    and nothing goes into a forum that does not belong there."""
 
     def setUp(self):
-        self.chat = TeamChat(tempfile.mkdtemp(), TEAM, owner_post=self.POST)
+        self.answer, self.asked = '{"channel": "research"}', []
+        def ask(system, prompt):
+            self.asked.append(prompt)
+            return self.answer
+        self.chat = TeamChat(tempfile.mkdtemp(), TEAM, forums=FORUMS,
+                             forum="research", ask=ask)
 
-    def say(self, role, **message):
+    def say(self, role="tester", reply_to=None, **message):
         messages = self.chat.read_messages({"text": "Hi", **message})
-        return self.chat.say(role, messages[0], "test")
+        return self.chat.say(role, messages[0], "test", reply_to=reply_to)
 
-    def test_no_topic_before_the_post_is_acknowledged(self):
-        self.assertEqual(self.say("tester", topic="Rounding")["topic"], "")
-        done = self.say("tester", acknowledge=True, topic="Rounding")
-        self.assertEqual((done["acknowledges"], done["topic"]),
-                         (self.POST["link"], ""))
-        self.assertEqual(self.say("tester", topic="Rounding")["topic"],
-                         "Rounding")
-        self.assertEqual(self.chat.unacknowledged(),
-                         ["architect", "implementer"])
+    def acknowledge(self, *roles):
+        for role in roles or TEAM:
+            for forum in FORUMS:
+                self.say(role, acknowledge=forum)
 
-    def test_robots_read_the_post_and_are_asked_once_to_acknowledge(self):
-        self.assertIn("Cite {every} claim.", self.chat.step_note("tester"))
-        self.assertIn('"acknowledge": true', self.chat.step_note("tester"))
-        self.say("tester", acknowledge=True)
-        self.assertIn("Cite {every} claim.", self.chat.step_note("tester"))
-        self.assertNotIn('"acknowledge": true', self.chat.step_note("tester"))
-        self.assertNotIn("acknowledges", self.say("tester", acknowledge=True))
+    def test_no_forum_before_every_forum_is_acknowledged(self):
+        self.say(topic="Rounding", acknowledge="research")
+        self.assertEqual(self.say(topic="Rounding")["topic"], "")
+        self.assertEqual(self.chat.unacknowledged("tester"), ["design"])
+        self.say(acknowledge=" Design ")
+        entry = self.say(topic="Rounding")
+        self.assertEqual((entry["topic"], entry["forum"]),
+                         ("Rounding", "research"))
+        self.assertEqual(self.chat.unacknowledged("architect"), list(FORUMS))
+        # An answer from a robot that has not acknowledged stays out as well.
+        self.assertEqual(self.say("architect", reply_to=entry["id"])["topic"], "")
 
-    def test_acknowledging_and_opening_a_topic_in_one_reply(self):
-        messages = self.chat.read_messages(
-            [{"text": str(n), "topic": "Rounding"} for n in range(3)]
-            + [{"text": "I will cite.", "acknowledge": True}])
-        said = [self.chat.say("tester", m, "test") for m in messages]
-        self.assertEqual([m["topic"] for m in said],
-                         ["", "Rounding", "Rounding", "Rounding"])
+    def test_an_acknowledgement_is_no_topic_and_counts_once(self):
+        first = self.say(acknowledge="research", topic="Rounding")
+        self.assertEqual((first["acknowledges"], first["post"], first["topic"]),
+                         ("research", FORUMS["research"]["post"]["link"], ""))
+        self.assertNotIn("acknowledges", self.say(acknowledge="research"))
+        self.assertNotIn("acknowledges", self.say(acknowledge="cooking"))
 
-    def test_the_demo_acknowledges_first(self):
+    def test_the_robot_cannot_choose_the_forum(self):
+        self.acknowledge()
+        self.assertEqual(self.say(topic="Colours", forum="design")["forum"],
+                         "research")
+
+    def test_a_message_for_another_forum_is_held_back(self):
+        self.acknowledge()
+        self.answer = '{"channel": "design"}'
+        entry = self.say(topic="Colours")
+        self.assertEqual((entry["topic"], entry["held_for"]), ("", "design"))
+        self.assertNotIn("forum", entry)
+
+    def test_a_message_without_a_clear_place_is_general(self):
+        self.acknowledge()
+        for answer in ("", "research", "[]", '{"channel": "general"}',
+                       '{"channel": "cooking"}', '{"channel": ["research"]}'):
+            with self.subTest(answer=answer):
+                self.answer = answer
+                entry = self.say(topic="Rounding")
+                self.assertEqual(entry["topic"], "")
+                self.assertFalse({"forum", "held_for"} & set(entry))
+
+    def test_every_message_in_a_topic_is_checked(self):
+        self.acknowledge()
+        first = self.say(topic="Rounding")
+        self.answer = '{"channel": "general"}'
+        self.assertEqual(self.say("architect", reply_to=first["id"])["topic"], "")
+        self.assertEqual(len(self.asked), 2)
+        self.assertIn("Findings from {daily} research.", self.asked[0])
+
+    def test_without_a_checker_nothing_enters_a_forum(self):
+        self.acknowledge()
+        self.chat.ask = None
+        self.assertEqual(self.say(topic="Rounding")["topic"], "")
+
+    def test_robots_read_the_purposes_and_what_is_missing(self):
+        note = self.chat.step_note("tester")
+        for text in ("Findings from {daily} research.", "Cite {every} claim.",
+                     "missing: research, design.", 'to the forum "research"'):
+            self.assertIn(text, note)
+        self.acknowledge()
+        note = self.chat.step_note("tester")
+        self.assertIn("Cite {every} claim.", note)
+        self.assertNotIn("missing:", note)
+
+    def test_acknowledging_does_not_crowd_out_the_messages(self):
+        found = self.chat.read_messages(
+            [{"text": str(n)} for n in range(4)]
+            + [{"text": "ok", "acknowledge": f} for f in FORUMS])
+        self.assertEqual([m["text"] for m in found], ["ok", "ok", "0", "1", "2"])
+
+    def test_a_mission_from_start_to_end(self):
         heard = []
-        Pipeline({**MISSION, "chat_owner_post": self.POST}, tempfile.mkdtemp(),
-                 lambda q, s: True, chat_listener=heard.append).run()
+        p = Pipeline({**MISSION, "chat_forums": FORUMS, "chat_forum": "research"},
+                     tempfile.mkdtemp(), lambda q, s: True,
+                     chat_listener=heard.append)
+        p.run()
         said = [e for e in heard if e["kind"] == "message"]
-        self.assertIn("acknowledges", said[0])
-        self.assertIn("Code structure", [e["topic"] for e in said])
+        self.assertEqual([e.get("acknowledges") for e in said[:2]], list(FORUMS))
+        self.assertIn("research", [e.get("forum") for e in said])
+        self.assertNotIn("design", [e.get("forum") for e in said])
 
-    def test_a_bad_post_is_refused_before_the_mission(self):
-        for post in ("text", {}, {"text": " "}, {"text": "x" * 4001},
-                     {"text": "x", "link": "https://example.com/1/2"},
-                     {"text": "x", "url": "y"}):
-            with self.subTest(post=str(post)[:40]):
-                with self.assertRaisesRegex(ValueError, "chat_owner_post"):
-                    _validate_mission({**MISSION, "chat_owner_post": post})
+    def test_a_failed_check_keeps_the_message_out(self):
+        says = {"architect": [{"text": "ok", "acknowledge": f} for f in FORUMS]
+                + [{"text": "Hi", "topic": "Rounding"}]}
+        _, p, heard = run(says, [AdapterError("down")], chat_forums=FORUMS,
+                          chat_forum="research")
+        self.assertEqual(p.adapter.turns[0]["role"], "supervisor")
+        self.assertFalse([e for e in heard if e.get("forum")])
+
+    def test_a_mission_without_a_forum_keeps_its_topics_out_of_all(self):
+        says = {"architect": [{"text": "Hi", "topic": "Rounding"}]}
+        _, p, heard = run(says, chat_forums=FORUMS)
+        self.assertEqual(p.adapter.turns, [])
+        self.assertFalse([e for e in heard if e.get("forum")])
+        self.assertIn("This mission has no forum", p.adapter.steps[0]["task"])
+
+    def test_bad_forums_are_refused_before_the_mission(self):
+        good = {"purpose": "x"}
+        for forums in ([], {"Big Name": good}, {"general": good}, {"a": {}},
+                       {"a": {"purpose": " "}}, {"a": {**good, "url": "y"}},
+                       {"a": {**good, "post": {"text": " "}}},
+                       {"a": {**good, "post": {"text": "x" * 4001}}},
+                       {"a": {**good, "post": {"text": "x", "link":
+                                               "https://example.com/1/2"}}}):
+            with self.subTest(forums=str(forums)[:60]):
+                with self.assertRaisesRegex(ValueError, "chat_forums"):
+                    _validate_mission({**MISSION, "chat_forums": forums})
+        with self.assertRaisesRegex(ValueError, "chat_forum"):
+            _validate_mission({**MISSION, "chat_forums": FORUMS,
+                               "chat_forum": "cooking"})
 
     def test_which_post_a_link_leads_to(self):
         base = "https://discord.com/channels/1/555"
@@ -342,11 +427,13 @@ class TestDiscord(unittest.TestCase):
         self.addCleanup(nap.stop)
 
     def channel(self, forum=False, **kwargs):
-        channel = discord.DiscordChat(WEBHOOK, WEBHOOK if forum else "", **kwargs)
+        channel = discord.DiscordChat(WEBHOOK, {"research": WEBHOOK, "design": WEBHOOK}
+                                      if forum else None, **kwargs)
         base = f"http://127.0.0.1:{self.server.server_port}"
         channel._main.url = f"{base}/main"
         if forum:
-            channel._forum.url = f"{base}/forum"
+            channel._forums["research"].url = f"{base}/forum"
+            channel._forums["design"].url = f"{base}/design"
         return channel
 
     def places(self):
@@ -470,7 +557,7 @@ class TestDiscord(unittest.TestCase):
     def test_a_topic_becomes_one_forum_post(self):
         channel = self.channel(forum=True, mission="t-chat")
         for text in ("one", "two"):
-            channel(self.message(text, topic="Rounding"))
+            channel(self.message(text, topic="Rounding", forum="research"))
         channel(self.message("main talk"))
         channel.close()
         self.assertEqual(self.places(), ["forum", "main", "forum", "main"])
@@ -486,15 +573,31 @@ class TestDiscord(unittest.TestCase):
         channel = self.channel(forum=True)
         link = "https://discord.com/channels/1/555"
         for text in ("one", "two"):
-            channel(self.message(text, acknowledges=link))
-        channel(self.message("three", topic="Rounding"))
+            channel(self.message(text, acknowledges="research", post=link))
+        channel(self.message("three", topic="Rounding", forum="research"))
         channel.close()
         self.assertEqual(self.places(),
-                         ["forum", "forum", "main", "forum", "main"])
+                         ["forum", "forum", "main", "main"])
         self.assertIn("thread_id=555", self.server.paths[0])
         self.assertNotIn("thread_name", self.server.posts[0])
-        self.assertEqual(self.server.posts[2]["content"], "**[Your post]** two")
+        self.assertEqual(self.server.posts[2]["content"], "**[Forum research]** two")
+        # The webhook may belong to another forum, so no topic goes there.
+        self.assertEqual(self.server.posts[3]["content"], "**[Rounding]** three")
         self.assertIn("another channel", self.err.getvalue())
+
+    def test_a_held_back_message_is_not_shown(self):
+        channel = self.channel(forum=True)
+        channel(self.message("about colours", held_for="design"))
+        channel.close()
+        self.assertEqual(self.places(), ["main"])
+        self.assertNotIn("colours", self.server.posts[0]["content"])
+
+    def test_two_webhooks_in_one_channel_are_refused(self):
+        channel = self.channel(forum=True)
+        with mock.patch.object(discord._Webhook, "check",
+                               return_value=("robots", "77")):
+            with self.assertRaisesRegex(discord.DiscordError, "same channel"):
+                channel.check()
 
     def test_without_a_forum_topics_stay_in_the_main_channel(self):
         channel = self.channel()
@@ -506,7 +609,7 @@ class TestDiscord(unittest.TestCase):
         self.server.statuses = [(400, 220003)]
         channel = self.channel(forum=True)
         for text in ("one", "two"):
-            channel(self.message(text, topic="Rounding"))
+            channel(self.message(text, topic="Rounding", forum="research"))
         channel.close()
         self.assertEqual(self.places(), ["forum", "main", "main"])
         self.assertEqual(self.server.posts[2]["content"], "**[Rounding]** two")
@@ -516,7 +619,7 @@ class TestDiscord(unittest.TestCase):
         self.server.statuses = [200, 200, (404, 10003)]
         channel = self.channel(forum=True)
         for text in ("one", "two"):
-            channel(self.message(text, topic="Rounding"))
+            channel(self.message(text, topic="Rounding", forum="research"))
         channel.close()
         self.assertEqual(self.server.posts[3]["thread_name"], "Rounding")
         self.assertEqual(self.server.posts[3]["content"], "two")
@@ -526,7 +629,7 @@ class TestDiscord(unittest.TestCase):
         def session(event):
             channel = self.channel(forum=True, run_dir=run_dir)
             channel({"kind": "status", "event": event, "text": "x"})
-            channel(self.message("hi", topic="Rounding"))
+            channel(self.message("hi", topic="Rounding", forum="research"))
             channel.close()
             return "thread_name" in [m for m, p in zip(
                 self.server.posts, self.places()) if p == "forum"][-1]
@@ -583,11 +686,17 @@ class TestCli(unittest.TestCase):
         self.assertEqual((code, saved), (2, []))
         self.assertNotIn("secret-token", err)
 
-    def test_a_forum_alone_is_not_enough(self):
-        code, _, err, _ = self.run_cli({discord.WEBHOOK_ENV: "",
-                                        discord.FORUM_ENV: WEBHOOK}, "--chat")
-        self.assertEqual(code, 2)
-        self.assertIn(discord.WEBHOOK_ENV, err)
+    def test_a_missions_forum_needs_its_own_webhook(self):
+        mission = {**MISSION, "chat_forums": FORUMS, "chat_forum": "research"}
+        env = {discord.WEBHOOK_ENV: WEBHOOK,
+               "LEAGUE_DISCORD_FORUM_WEBHOOK_DESIGN": WEBHOOK}
+        with mock.patch.dict(os.environ, env):
+            with self.assertRaisesRegex(discord.DiscordError,
+                                        "FORUM_WEBHOOK_RESEARCH"):
+                discord.from_environment("", mission)
+            os.environ["LEAGUE_DISCORD_FORUM_WEBHOOK_RESEARCH"] = WEBHOOK
+            channel = discord.from_environment("", mission)
+        self.assertEqual(set(channel._forums), set(FORUMS))
 
     def test_nothing_is_posted_unless_chat_is_on(self):
         with mock.patch.object(discord, "from_environment") as used:

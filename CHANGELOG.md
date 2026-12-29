@@ -21,11 +21,12 @@ Dates are YYYY-MM-DD.
   calls (at most 3 per step, see `chat_replies` and `chat_model`). Chat never
   changes a verdict or gives a sign-off.
   Robots can also open a topic for a subject that needs a longer talk, at most
-  5 per mission, using an open one first. With `LEAGUE_DISCORD_FORUM_WEBHOOK`
-  set, each topic is its own post in a Discord forum channel. At the end of a
+  5 per mission, using an open one first. `chat_forums` gives each Discord
+  forum one purpose, and `chat_forum` names the one a mission's topics go to.
+  Every robot has to acknowledge the purpose of each forum before it can write
+  in a topic, and a model checks each message first: what belongs elsewhere is
+  held back, and what has no category goes to the main channel. At the end of a
   run the harness waits until Discord has taken the last messages.
-  With `chat_owner_post`, every robot reads a post by the mission owner and has
-  to acknowledge it, under the post itself, before it can open a topic.
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
   harness runs the builder's and Tinny Tim's unittest files after the test
   step. The real result decides the gate, and every later robot and the

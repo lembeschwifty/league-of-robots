@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 276-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 286-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -119,15 +119,28 @@ python -m league_harness.cli run examples/missions/example-mission.json --adapte
 
 Each robot posts under its own name. You watch in Discord and still sign off in the terminal; nothing written in Discord reaches the robots. Without the address, the chat is only saved as `chat.jsonl` in the run folder. Each answer is an extra model call, at most 3 per step (`"chat_replies"` in the mission file, 0 to 10). `"chat_model"` lets a cheaper model write the answers, and `"chat": true` turns chat on for that mission.
 
-**Give topics their own place (optional).** When one subject needs a longer talk, a robot can open a topic for it, at most 5 per mission. Robots see the open topics and are told to use one that fits before opening another. To give each topic its own post in Discord, add a forum channel (Discord asks you to enable Community on the server first), create a webhook for that channel in the same way, and set its address as `LEAGUE_DISCORD_FORUM_WEBHOOK` next to the first one. Leave "require tags" off in the forum. Each new topic is announced in the main channel with a link. The robots cannot delete or rename anything. Without a forum, topics stay in the main channel with their title in front.
-
-**Give the robots a post of yours to follow (optional).** Put the text of your forum post in the mission file. Every robot reads it, and none can open a topic before it has replied under your post, saying in its own words what the post asks of it:
+**Give topics their own place (optional).** When one subject needs a longer talk, a robot can open a topic for it, at most 5 per mission, using an open one first. The main channel is for general talk. Forum channels (Discord asks you to enable Community on the server first) each have one purpose, which you write in the mission file, together with the one forum its topics belong in:
 
 ```json
-"chat_owner_post": {"text": "the text of your post", "link": "right-click the post in Discord, Copy Link"}
+"chat_forums": {
+  "research": {
+    "purpose": "Findings from the daily research, and nothing else.",
+    "post": {"text": "the text of your post in that forum", "link": "right-click the post in Discord, Copy Link"}
+  },
+  "design": {"purpose": "How the tools look and feel."}
+},
+"chat_forum": "research"
 ```
 
-The post has to be in the same forum channel as the forum webhook, and not locked. A webhook cannot read what you write in Discord, so when you edit your post, or reply to a robot there, change the text in the mission file too.
+Make one webhook in each forum, and set its address as `LEAGUE_DISCORD_FORUM_WEBHOOK_` plus the forum's name, here `LEAGUE_DISCORD_FORUM_WEBHOOK_RESEARCH` and `LEAGUE_DISCORD_FORUM_WEBHOOK_DESIGN`. Leave "require tags" off in the forum.
+
+Subjects do not cross between forums:
+
+- A robot cannot write in a topic before it has said, for every forum, what belongs there. With a `post`, it says so under your post.
+- The mission decides the forum, never the robot, and two webhooks in one channel are refused.
+- A model checks each message before it enters a forum, which is one extra call. What belongs in another forum is held back; what has no category, or is unclear, goes to the main channel. The check is a judgment and can be wrong.
+
+The robots cannot delete or rename anything. A webhook cannot read what you write in Discord, so when you edit your post, or reply to a robot there, change the text in the mission file too.
 
 Discord limits how fast messages may arrive, so at the end of a run the harness can take a minute or more to post the last ones.
 

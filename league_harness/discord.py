@@ -4,14 +4,16 @@ One channel webhook is enough: Discord lets a webhook choose the name and
 picture of every message, so each robot appears as itself. It only posts.
 Nothing written in Discord comes back to the robots.
 
-A second webhook, on a forum channel, is optional. With it, each topic the
-robots open becomes a post in that forum; without it, topics stay in the main
-channel with their title in front. A webhook can open posts, but it cannot
-delete, rename or manage anything.
+Forum channels are optional, each with its own webhook. A mission names the one
+forum its topics belong to, and each topic becomes a post there. Whatever has no
+forum, or cannot be placed in it for certain, goes to the main channel, never to
+another forum. A webhook can open posts, but it cannot delete, rename or manage
+anything.
 
 The webhook addresses work like passwords. They are read from
-LEAGUE_DISCORD_WEBHOOK and LEAGUE_DISCORD_FORUM_WEBHOOK and never appear in an
-error, a file or a prompt.
+LEAGUE_DISCORD_WEBHOOK and, for a forum named "research",
+LEAGUE_DISCORD_FORUM_WEBHOOK_RESEARCH, and never appear in an error, a file or a
+prompt.
 """
 
 import json
@@ -25,6 +27,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+
+from .chat import DEFAULT_FORUMS
 
 WEBHOOK_ENV = "LEAGUE_DISCORD_WEBHOOK"
 FORUM_ENV = "LEAGUE_DISCORD_FORUM_WEBHOOK"
@@ -81,6 +85,11 @@ def _username(name: str) -> str:
     return name[:80] or HARNESS_NAME
 
 
+def forum_env(name: str) -> str:
+    """The variable that holds a forum's webhook address."""
+    return f"{FORUM_ENV}_{name.upper().replace('-', '_')}"
+
+
 def post_id(link: Any) -> str:
     """The id of the forum post a Discord link leads to, or ""."""
     found = re.fullmatch(
@@ -107,8 +116,11 @@ def to_payloads(entry: dict[str, Any],
         if entry.get("topic") and not in_topic:
             head = f"**[{_literal(entry['topic'])}]** {head}"
         if entry.get("acknowledges") and not in_topic:
-            head = f"**[Your post]** {head}"
+            head = f"**[Forum {entry['acknowledges']}]** {head}"
         text = head + _literal(entry["text"])
+        if entry.get("held_for"):
+            text = (f"-# A message was held back, because it belongs in the "
+                    f"forum {entry['held_for']}. It is in chat.jsonl.")
     else:
         base["username"] = HARNESS_NAME
         text = entry["text"]
@@ -149,11 +161,14 @@ class _Webhook:
                 "Discord under Edit Channel > Integrations > Webhooks.")
         self.url, self.env = url.strip(), env
 
-    def check(self) -> str:
-        """Ask Discord for the webhook. Posts nothing. Returns its name."""
+    def check(self) -> tuple[str, str]:
+        """Ask Discord for the webhook. Posts nothing. Returns its name and
+        the id of the channel it posts in."""
         try:
             with self._open("GET", None, {}) as resp:
-                return str(json.load(resp).get("name") or "webhook")
+                hook = json.load(resp)
+                return (str(hook.get("name") or "webhook"),
+                        str(hook.get("channel_id")))
         except urllib.error.HTTPError as e:
             reason = ("Discord does not know this webhook; it may have been "
                       "deleted" if e.code in (401, 404) else f"HTTP {e.code}")
@@ -231,13 +246,14 @@ class DiscordChat:
     With a run folder, the forum posts of a mission are remembered there, so
     that a resumed mission goes on in the same ones."""
 
-    def __init__(self, url: str, forum_url: str = "", run_dir: str = "",
-                 mission: str = ""):
+    def __init__(self, url: str, forum_urls: dict[str, str] | None = None,
+                 run_dir: str = "", mission: str = ""):
         self._main = _Webhook(url, WEBHOOK_ENV)
-        self._forum = _Webhook(forum_url, FORUM_ENV) if forum_url else None
+        self._forums = {name: _Webhook(address, forum_env(name))
+                        for name, address in (forum_urls or {}).items()}
         self._mission = mission
         self._topics_path = os.path.join(run_dir, TOPICS_FILE) if run_dir else ""
-        self._topics = self._load_topics()  # topic -> id of its forum post
+        self._topics = self._load_topics()  # "forum/topic" -> id of its post
         self._queue: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
         self._handled = 0
@@ -246,9 +262,16 @@ class DiscordChat:
     def check(self) -> str:
         """Check the webhooks before the mission costs anything. Posts
         nothing. Returns the main webhook's name."""
-        if self._forum:
-            self._forum.check()
-        return self._main.check()
+        name, main = self._main.check()
+        used = {main: WEBHOOK_ENV}
+        for hook in self._forums.values():
+            channel = hook.check()[1]
+            if channel in used:
+                raise DiscordError(f"{hook.env} and {used[channel]} post in the "
+                                   "same channel. Each forum needs a webhook "
+                                   "made in that forum.")
+            used[channel] = hook.env
+        return name
 
     def __call__(self, entry: dict[str, Any]) -> None:
         if self._thread is None:
@@ -266,22 +289,26 @@ class DiscordChat:
             self._handled += 1
 
     def _deliver(self, entry: dict[str, Any]) -> None:
-        owner_post = post_id(entry.get("acknowledges"))
-        if owner_post and self._forum:
+        name = entry.get("acknowledges", "")
+        owner_post = post_id(entry.get("post"))
+        if owner_post and name in self._forums:
             try:
                 for payload in to_payloads(entry, in_topic=True):
-                    self._forum.post(payload, thread_id=owner_post)
+                    self._forums[name].post(payload, thread_id=owner_post)
                 return
             except _Refused as e:
-                # Topics may still work, so the forum stays in use.
-                self._say("one acknowledgement could not go under your post "
-                          f"({POST_HINTS.get(e.code, str(e))}). It is in the "
-                          "main channel.")
+                self._say(f"an acknowledgement could not go under your post in "
+                          f"{name}: {POST_HINTS.get(e.code, str(e))}. It is in "
+                          "the main channel.")
+                if e.code == UNKNOWN_CHANNEL:
+                    # The webhook may be another forum's: better none than wrong.
+                    self._drop_forum(name)
         topic = entry.get("topic", "")
-        if topic and self._forum:
+        forum = entry.get("forum", "")
+        if topic and forum in self._forums:
             inside = to_payloads(entry, in_topic=True)
             sent = 0
-            while sent < len(inside) and self._post_in_topic(topic, inside[sent]):
+            while sent < len(inside) and self._post_in_topic(forum, topic, inside[sent]):
                 sent += 1
             if sent == len(inside):
                 return
@@ -305,40 +332,47 @@ class DiscordChat:
             self._say(f"posting stopped ({e}). The mission goes on, and the "
                       "chat is still saved in the run folder.")
 
-    def _post_in_topic(self, topic: str, payload: dict[str, Any]) -> bool:
+    def _post_in_topic(self, forum: str, topic: str,
+                       payload: dict[str, Any]) -> bool:
         """Post in the topic's forum post, opening it first if needed. On
         False the message belongs in the main channel, so nothing is lost."""
-        if not self._forum:
+        hook = self._forums.get(forum)
+        if not hook:
             return False
+        key = f"{forum}/{topic}"
         try:
-            if topic in self._topics:
+            if key in self._topics:
                 try:
-                    self._forum.post(payload, thread_id=self._topics[topic])
+                    hook.post(payload, thread_id=self._topics[key])
                     return True
                 except _Refused as e:
                     if e.code not in (UNKNOWN_CHANNEL, THREAD_LOCKED):
                         raise
-                    del self._topics[topic]  # the owner closed it: open another
+                    del self._topics[key]  # the owner closed it: open another
             title = f"{topic} ({self._mission})" if self._mission else topic
-            made = self._forum.post({**payload, "thread_name": title[:100]})
+            made = hook.post({**payload, "thread_name": title[:100]})
         except _Refused as e:
-            if e.status == 400 and topic in self._topics:
+            if e.status == 400 and key in self._topics:
                 return False  # only this message
             hint = FORUM_HINTS.get(e.code, str(e))
-            self._say(f"topics cannot be opened in the forum: {hint}. They "
-                      "stay in the main channel.")
-            self._forum = None
+            self._say(f"topics cannot be opened in {forum}: {hint}.")
+            self._drop_forum(forum)
             return False
-        post_id = str(made.get("channel_id") or "")
+        made_id = str(made.get("channel_id") or "")
         link = ""
-        if post_id.isdigit():
-            self._topics[topic] = post_id
+        if made_id.isdigit():
+            self._topics[key] = made_id
             self._save_topics()
-            link = f": <#{post_id}>"
+            link = f": <#{made_id}>"
         self._post({"username": HARNESS_NAME, "allowed_mentions": {"parse": []},
                     "flags": SUPPRESS_EMBEDS | SUPPRESS_NOTIFICATIONS,
-                    "content": f"-# New topic, {_literal(topic)}{link}"})
+                    "content": f"-# New topic in {forum}, {_literal(topic)}{link}"})
         return True
+
+    def _drop_forum(self, name: str) -> None:
+        if self._forums.pop(name, None):
+            self._say(f"nothing more goes to {name} in this run; its topics "
+                      "stay in the main channel.")
 
     def _load_topics(self) -> dict[str, str]:
         try:
@@ -383,10 +417,20 @@ class DiscordChat:
                 return
 
 
-def from_environment(run_dir: str = "", mission: str = "") -> DiscordChat | None:
+def from_environment(run_dir: str = "", mission: dict[str, Any] | None = None
+                     ) -> DiscordChat | None:
+    """The channels for a mission, or None without a main channel."""
+    mission = mission or {}
     url = os.environ.get(WEBHOOK_ENV, "").strip()
-    forum = os.environ.get(FORUM_ENV, "").strip()
-    if forum and not url:
-        raise DiscordError(f"{FORUM_ENV} is only for topics. Set {WEBHOOK_ENV} "
-                           "too, for the main channel.")
-    return DiscordChat(url, forum, run_dir, mission) if url else None
+    if not url:
+        return None
+    forums = {}
+    for name in mission.get("chat_forums", DEFAULT_FORUMS):
+        address = os.environ.get(forum_env(name), "").strip()
+        if address:
+            forums[name] = address
+        elif name == mission.get("chat_forum"):
+            raise DiscordError(f"This mission's topics belong in the forum "
+                               f"{name!r}. Set {forum_env(name)} to the address "
+                               "of a webhook made in that forum.")
+    return DiscordChat(url, forums, run_dir, mission.get("name", ""))
