@@ -25,9 +25,10 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from .adapters import AdapterError, build_adapter
+from . import archive
 from .agents import (ROLES, prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
-from .chat import (DEFAULT_FORUMS, DEFAULT_REPLIES, GENERAL, MAX_REPLIES,
+from .chat import (ARCHIVE, DEFAULT_FORUMS, DEFAULT_REPLIES, GENERAL, MAX_REPLIES,
                    OWNER_POST_LIMIT, PURPOSE_LIMIT, TeamChat)
 from .discord import post_id
 from .gates import evaluate_gate, GateError, validate_gates
@@ -289,10 +290,11 @@ def _validate_forums(mission: dict[str, Any]) -> None:
                          "\"purpose\" and, if you like, your \"post\" there.")
     for name, forum in forums.items():
         where = f"'chat_forums' entry '{name}'"
-        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", name) or name == GENERAL:
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", name) or name in (
+                GENERAL, ARCHIVE):
             raise ValueError(f"{where}: a name is 1 to 32 lowercase letters, "
-                             "digits and hyphens, and not 'general', which is "
-                             "the main channel.")
+                             "digits and hyphens, and not 'general' (the main "
+                             "channel) or 'artifacts' (the archive).")
         if not isinstance(forum, dict) or set(forum) - {"purpose", "post"}:
             raise ValueError(f"{where} must be an object with \"purpose\" and, "
                              "if you like, \"post\".")
@@ -470,6 +472,12 @@ class Pipeline:
         else:
             self._tell("complete", "Mission complete.")
         return result
+
+    def artifacts(self) -> dict[str, dict[str, bytes]]:
+        """The mission's work, sorted by category, for the archive."""
+        return archive.collect(
+            self.outputs, {s["name"] for s in self.stages if s["role"] == "owner"},
+            self.state.run_dir)
 
     def _run(self) -> dict[str, Any]:
         # Capability negotiation (ADR-012): the negotiated record is the

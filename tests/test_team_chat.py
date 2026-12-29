@@ -12,6 +12,8 @@ import os
 import tempfile
 import threading
 import unittest
+import zipfile
+from email import message_from_bytes
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
@@ -359,7 +361,8 @@ class TestForums(unittest.TestCase):
 
     def test_bad_forums_are_refused_before_the_mission(self):
         good = {"purpose": "x"}
-        for forums in ([], {"Big Name": good}, {"general": good}, {"a": {}},
+        for forums in ([], {"Big Name": good}, {"general": good}, {"artifacts": good},
+                       {"a": {}},
                        {"a": {"purpose": " "}}, {"a": {**good, "url": "y"}},
                        {"a": {**good, "post": {"text": " "}}},
                        {"a": {**good, "post": {"text": "x" * 4001}}},
@@ -377,6 +380,27 @@ class TestForums(unittest.TestCase):
         for link in (base, base + "/777", base + "/threads/777"):
             self.assertEqual(discord.post_id(link), "555")
         self.assertEqual(discord.post_id("https://discord.com.evil.io/1/2"), "")
+
+
+class TestArchive(unittest.TestCase):
+    def test_a_missions_work_is_sorted_by_the_step_that_made_it(self):
+        _, p, _ = run()
+        p.outputs["implementer"]["deliverable"] = (
+            "## File: app/main.py\n```python\nprint(1)\n```\n")
+        p.outputs["poem"] = {"summary": "An extra step."}
+        work = p.artifacts()
+        self.assertEqual(list(work), ["Design", "Prototype", "Build", "Tests",
+                                      "Reviews", "Release", "Records",
+                                      "Other work"])
+        self.assertEqual(set(work["Reviews"]), {"review.md", "security.md",
+                                                "qa.md", "uat.md"})
+        self.assertIn("decisions.md", work["Records"])
+        self.assertIn(b"architect work", work["Design"]["architect.md"])
+        with zipfile.ZipFile(io.BytesIO(work["Build"]["implementer-files.zip"])) as z:
+            self.assertEqual(z.read("app/main.py"), b"print(1)\n")
+        self.assertFalse([n for files in work.values() for n in files
+                          if "signoff" in n or "final-gate" in n])
+        self.assertEqual(work, p.artifacts())
 
 
 class DiscordStub(BaseHTTPRequestHandler):
@@ -403,7 +427,15 @@ class DiscordStub(BaseHTTPRequestHandler):
 
     def do_POST(self):
         data = self.rfile.read(int(self.headers["Content-Length"]))
-        self.server.posts.append(json.loads(data))
+        if self.headers["Content-Type"].startswith("multipart/"):
+            form = message_from_bytes(b"Content-Type: " + self.headers[
+                "Content-Type"].encode() + b"\r\n\r\n" + data).get_payload()
+            post = json.loads(form[0].get_payload(decode=True))
+            post["files"] = {p.get_filename(): p.get_payload(decode=True)
+                             for p in form[1:]}
+        else:
+            post = json.loads(data)
+        self.server.posts.append(post)
         self.server.agents.add(self.headers["User-Agent"])
         self.server.paths.append(self.path)
         self._answer()
@@ -427,13 +459,15 @@ class TestDiscord(unittest.TestCase):
         self.addCleanup(nap.stop)
 
     def channel(self, forum=False, **kwargs):
-        channel = discord.DiscordChat(WEBHOOK, {"research": WEBHOOK, "design": WEBHOOK}
+        channel = discord.DiscordChat(WEBHOOK, dict.fromkeys(
+            ("research", "design", "artifacts"), WEBHOOK)
                                       if forum else None, **kwargs)
         base = f"http://127.0.0.1:{self.server.server_port}"
         channel._main.url = f"{base}/main"
         if forum:
             channel._forums["research"].url = f"{base}/forum"
             channel._forums["design"].url = f"{base}/design"
+            channel._forums["artifacts"].url = f"{base}/artifacts"
         return channel
 
     def places(self):
@@ -592,6 +626,63 @@ class TestDiscord(unittest.TestCase):
         self.assertEqual(self.places(), ["main"])
         self.assertNotIn("colours", self.server.posts[0]["content"])
 
+    WORK = {"Design": {"architect.md": b"# plan"},
+            "Build": {f"{n}.md": b"x" for n in range(12)}}
+
+    def archived(self):
+        return [(m.get("thread_name", ""), m["content"], sorted(m.get("files", {})))
+                for m, p in zip(self.server.posts, self.places())
+                if p == "artifacts"]
+
+    def test_the_archive_is_one_post_per_project_sorted_by_category(self):
+        channel = self.channel(forum=True)
+        channel.archive("t-chat", "Build a converter.", self.WORK)
+        channel.close()
+        opened, design, *build = self.archived()
+        self.assertEqual(opened, ("t-chat", "Build a converter.", []))
+        self.assertEqual(design, ("", "**Design**", ["architect.md"]))
+        self.assertEqual([len(files) for *_, files in build], [10, 2])
+        self.assertIn("thread_id=901", self.server.paths[1])
+        self.assertEqual(self.server.posts[1]["files"]["architect.md"], b"# plan")
+        self.assertIn("<#901>", self.server.posts[-1]["content"])
+
+    def test_a_later_run_adds_only_what_changed(self):
+        run_dir = tempfile.mkdtemp()
+        for text in (b"one", b"one", b"two"):
+            channel = self.channel(forum=True, run_dir=run_dir)
+            channel.archive("t", "About.", {"Design": {"a.md": text},
+                                            "Tests": {"b.md": b"same"}})
+            channel.close()
+        self.assertEqual([content for _, content, _ in self.archived()],
+                         ["About.", "**Design**", "**Tests**",
+                          "**Design** (new version)"])
+
+    def test_a_deleted_archive_post_is_made_again(self):
+        run_dir = tempfile.mkdtemp()
+        for text in (b"one", b"two"):
+            channel = self.channel(forum=True, run_dir=run_dir)
+            channel.archive("t", "About.", {"Design": {"a.md": text}})
+            channel.close()
+            self.server.statuses = [(404, 10003)]
+        self.assertEqual([title for title, *_ in self.archived()],
+                         ["t", "", "", "t", ""])
+
+    def test_a_file_that_is_too_large_is_named_and_left_out(self):
+        channel = self.channel(forum=True)
+        with mock.patch.object(discord, "FILE_LIMIT", 3):
+            channel.archive("t", "About.", {"Build": {"big.zip": b"1234"}})
+            channel.close()
+        self.assertIn("big.zip is too large", self.archived()[1][1])
+
+    def test_an_archive_that_refuses_is_reported(self):
+        self.server.statuses = [(400, 40067)]
+        channel = self.channel(forum=True)
+        channel.archive("t", "About.", self.WORK)
+        channel(self.message("still here"))
+        channel.close()
+        self.assertIn("requires a tag", self.err.getvalue())
+        self.assertEqual(self.server.posts[-1]["content"], "still here")
+
     def test_two_webhooks_in_one_channel_are_refused(self):
         channel = self.channel(forum=True)
         with mock.patch.object(discord._Webhook, "check",
@@ -696,7 +787,7 @@ class TestCli(unittest.TestCase):
                 discord.from_environment("", mission)
             os.environ["LEAGUE_DISCORD_FORUM_WEBHOOK_RESEARCH"] = WEBHOOK
             channel = discord.from_environment("", mission)
-        self.assertEqual(set(channel._forums), set(FORUMS))
+        self.assertEqual(set(channel._forums), set(FORUMS))  # no archive address
 
     def test_nothing_is_posted_unless_chat_is_on(self):
         with mock.patch.object(discord, "from_environment") as used:

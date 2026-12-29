@@ -7,8 +7,9 @@ Nothing written in Discord comes back to the robots.
 Forum channels are optional, each with its own webhook. A mission names the one
 forum its topics belong to, and each topic becomes a post there. Whatever has no
 forum, or cannot be placed in it for certain, goes to the main channel, never to
-another forum. A webhook can open posts, but it cannot delete, rename or manage
-anything.
+another forum. The forum "artifacts" is the archive: only the harness posts
+there, one post per project with its work sorted by category. A webhook can
+open posts, but it cannot delete, rename or manage anything.
 
 The webhook addresses work like passwords. They are read from
 LEAGUE_DISCORD_WEBHOOK and, for a forum named "research",
@@ -16,6 +17,7 @@ LEAGUE_DISCORD_FORUM_WEBHOOK_RESEARCH, and never appear in an error, a file or a
 prompt.
 """
 
+import hashlib
 import json
 import os
 import queue
@@ -26,13 +28,17 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from typing import Any
 
-from .chat import DEFAULT_FORUMS
+from .chat import ARCHIVE, DEFAULT_FORUMS
 
 WEBHOOK_ENV = "LEAGUE_DISCORD_WEBHOOK"
 FORUM_ENV = "LEAGUE_DISCORD_FORUM_WEBHOOK"
 TOPICS_FILE = "discord-topics.json"
+ARCHIVE_FILE = "discord-archive.json"
+FILES_PER_MESSAGE = 10
+FILE_LIMIT = 10 * 1024 * 1024  # bytes; Discord takes at least this much
 MESSAGE_LIMIT = 2000
 AVATARS = ("https://raw.githubusercontent.com/lembeschwifty/league-of-robots/"
            "main/docs/assets/robots/{role}.png")
@@ -139,6 +145,22 @@ POST_HINTS = {
 }
 
 
+def _form(payload: bytes, files: dict[str, bytes]) -> tuple[bytes, str]:
+    """A message with files, as Discord wants it: multipart/form-data."""
+    mark = uuid.uuid4().hex
+    parts = [("name=\"payload_json\"", "application/json", payload)]
+    for n, (name, data) in enumerate(files.items()):
+        safe = re.sub(r"[^\w.-]", "_", name)
+        parts.append((f'name="files[{n}]"; filename="{safe}"',
+                      "application/octet-stream", data))
+    body = b"".join(
+        f"--{mark}\r\nContent-Disposition: form-data; {head}\r\n"
+        f"Content-Type: {kind}\r\n\r\n".encode("utf-8") + data + b"\r\n"
+        for head, kind, data in parts)
+    return (body + f"--{mark}--\r\n".encode("utf-8"),
+            f"multipart/form-data; boundary={mark}")
+
+
 class _Refused(Exception):
     """Discord did not take a message. `code` is Discord's own error code."""
 
@@ -177,24 +199,29 @@ class _Webhook:
         raise DiscordError(f"Cannot use {self.env}: {reason}.")
 
     def _open(self, method: str, payload: dict[str, Any] | None,
-              query: dict[str, str]):
+              query: dict[str, str], files: dict[str, bytes] | None = None):
         parts = urllib.parse.urlsplit(self.url)
         params = {**dict(urllib.parse.parse_qsl(parts.query)), **query}
         url = parts._replace(query=urllib.parse.urlencode(params)).geturl()
         data = json.dumps(payload).encode("utf-8") if payload else None
+        kind = "application/json"
+        if files:
+            data, kind = _form(data or b"{}", files)
         req = urllib.request.Request(url, data=data, method=method, headers={
-            "Content-Type": "application/json",
+            "Content-Type": kind,
             # Discord's front door refuses Python's own default agent name.
             "User-Agent": "league-harness/1.0"})
-        return urllib.request.urlopen(req, timeout=20)
+        return urllib.request.urlopen(req, timeout=120 if files else 20)
 
-    def post(self, payload: dict[str, Any], **query: str) -> dict[str, Any]:
+    def post(self, payload: dict[str, Any],
+             files: dict[str, bytes] | None = None, **query: str) -> dict[str, Any]:
         """Post one message, waiting and retrying as Discord asks. Returns the
         message Discord made of it, or raises _Refused."""
         failures = limits = 0
         while True:
             try:
-                with self._open("POST", payload, {"wait": "true", **query}) as resp:
+                with self._open("POST", payload, {"wait": "true", **query},
+                                files) as resp:
                     headers, body = resp.headers, resp.read()
             except urllib.error.HTTPError as e:
                 reason = f"HTTP {e.code}"
@@ -253,6 +280,7 @@ class DiscordChat:
                         for name, address in (forum_urls or {}).items()}
         self._mission = mission
         self._topics_path = os.path.join(run_dir, TOPICS_FILE) if run_dir else ""
+        self._archive_path = os.path.join(run_dir, ARCHIVE_FILE) if run_dir else ""
         self._topics = self._load_topics()  # "forum/topic" -> id of its post
         self._queue: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
@@ -279,12 +307,22 @@ class DiscordChat:
             self._thread.start()
         self._queue.put(entry)
 
+    def archive(self, project: str, about: str,
+                work: dict[str, dict[str, bytes]]) -> None:
+        """Put a finished project's work, category -> file name -> content, in
+        the archive forum. Without that forum nothing is posted."""
+        if ARCHIVE in self._forums and work:
+            self({"event": "archive", "project": project, "about": about,
+                  "work": work})
+
     def _work(self) -> None:
         while (entry := self._queue.get()) is not None:
             if entry.get("event") == "start":
                 self._topics = {}  # a new mission opens its own topics
                 self._save_topics()
-            if not self.problem:
+            if entry.get("event") == "archive":
+                self._archive(entry)
+            elif not self.problem:
                 self._deliver(entry)
             self._handled += 1
 
@@ -369,29 +407,85 @@ class DiscordChat:
                     "content": f"-# New topic in {forum}, {_literal(topic)}{link}"})
         return True
 
+    def _archive(self, entry: dict[str, Any]) -> None:
+        """One post per project. A later run of the same project goes on in its
+        post, with only the categories that changed."""
+        hook = self._forums[ARCHIVE]
+        project = entry["project"]
+        saved = self._load(self._archive_path)
+        post, sent = str(saved.get("post") or ""), saved.get("sent")
+        sent = dict(sent) if isinstance(sent, dict) else {}
+        base = {"username": HARNESS_NAME, "allowed_mentions": {"parse": []},
+                "flags": SUPPRESS_EMBEDS | SUPPRESS_NOTIFICATIONS}
+        try:
+            for category, files in entry["work"].items():
+                digest = hashlib.sha256(repr(sorted(files.items())).encode()
+                                        ).hexdigest()
+                if post and sent.get(category) == digest:
+                    continue
+                if not post:
+                    made = hook.post({**base, "thread_name": project[:100],
+                                      "content": _split(_literal(entry["about"]),
+                                                        MESSAGE_LIMIT)[0]})
+                    post, sent = str(made.get("channel_id") or ""), {}
+                    if not post:
+                        raise _Refused("no post was made")
+                    self._save(self._archive_path, {"post": post, "sent": sent})
+                word = " (new version)" if category in sent else ""
+                small = {n: d for n, d in files.items() if len(d) <= FILE_LIMIT}
+                note = "".join(f"\n-# {_literal(n)} is too large for Discord; it "
+                               "is in the run folder."
+                               for n in files if n not in small)
+                names = list(small)
+                for i in range(0, max(1, len(names)), FILES_PER_MESSAGE):
+                    hook.post({**base, "content":
+                               f"**{category}**{word}{note if i == 0 else ''}"},
+                              {n: small[n] for n in names[i:i + FILES_PER_MESSAGE]},
+                              thread_id=post)
+                sent[category] = digest
+                self._save(self._archive_path, {"post": post, "sent": sent})
+        except _Refused as e:
+            if e.code == UNKNOWN_CHANNEL and saved.get("post"):
+                self._save(self._archive_path, {})  # deleted: open a new post
+                self._archive(entry)
+                return
+            hint = FORUM_HINTS.get(e.code) or POST_HINTS.get(e.code) or str(e)
+            self._say(f"the archive of {project} is not complete: {hint}. "
+                      "Everything is still in the run folder.")
+            return
+        self._post({**base, "content": f"-# The artifacts of {_literal(project)} "
+                                       f"are in the archive: <#{post}>"})
+
     def _drop_forum(self, name: str) -> None:
         if self._forums.pop(name, None):
             self._say(f"nothing more goes to {name} in this run; its topics "
                       "stay in the main channel.")
 
     def _load_topics(self) -> dict[str, str]:
+        return {str(k): str(v) for k, v in self._load(self._topics_path).items()
+                if str(v).isdigit()}
+
+    def _save_topics(self) -> None:
+        self._save(self._topics_path, self._topics)
+
+    @staticmethod
+    def _load(path: str) -> dict[str, Any]:
         try:
-            with open(self._topics_path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 saved = json.load(f)
         except (OSError, ValueError):
             return {}
-        if not isinstance(saved, dict):
-            return {}
-        return {str(k): str(v) for k, v in saved.items() if str(v).isdigit()}
+        return saved if isinstance(saved, dict) else {}
 
-    def _save_topics(self) -> None:
-        if not self._topics_path:
+    @staticmethod
+    def _save(path: str, data: dict[str, Any]) -> None:
+        if not path:
             return
         try:
-            with open(self._topics_path, "w", encoding="utf-8") as f:
-                json.dump(self._topics, f, ensure_ascii=False, indent=1)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, indent=1)
         except OSError:
-            pass  # only a resumed mission would miss it
+            pass  # only a later run would miss it
 
     @staticmethod
     def _say(text: str) -> None:
@@ -425,7 +519,7 @@ def from_environment(run_dir: str = "", mission: dict[str, Any] | None = None
     if not url:
         return None
     forums = {}
-    for name in mission.get("chat_forums", DEFAULT_FORUMS):
+    for name in (*mission.get("chat_forums", DEFAULT_FORUMS), ARCHIVE):
         address = os.environ.get(forum_env(name), "").strip()
         if address:
             forums[name] = address

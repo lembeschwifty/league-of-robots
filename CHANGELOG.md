@@ -27,6 +27,10 @@ Dates are YYYY-MM-DD.
   in a topic, and a model checks each message first: what belongs elsewhere is
   held back, and what has no category goes to the main channel. At the end of a
   run the harness waits until Discord has taken the last messages.
+- **Archive of each project's artifacts** (ADR-021): with
+  `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS` set, a completed mission's work goes
+  to its own Discord forum, one post per project, sorted by category, with the
+  files attached. A later run adds only what changed.
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
   harness runs the builder's and Tinny Tim's unittest files after the test
   step. The real result decides the gate, and every later robot and the

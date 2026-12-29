@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 286-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 292-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -139,6 +139,8 @@ Subjects do not cross between forums:
 - A robot cannot write in a topic before it has said, for every forum, what belongs there. With a `post`, it says so under your post.
 - The mission decides the forum, never the robot, and two webhooks in one channel are refused.
 - A model checks each message before it enters a forum, which is one extra call. What belongs in another forum is held back; what has no category, or is unclear, goes to the main channel. The check is a judgment and can be wrong.
+
+**Archive what each project makes (optional).** Make a forum channel for it with its own webhook, and set the address as `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS`. When a mission with chat on is complete, the harness puts its work there: one post per project, and in it one message per category (Design, Prototype, Build, Tests, Reviews, Release, Records) with the files attached. Running the same mission again adds only what changed, as a new version. Robots cannot post in this forum, and archiving needs no model call.
 
 The robots cannot delete or rename anything. A webhook cannot read what you write in Discord, so when you edit your post, or reply to a robot there, change the text in the mission file too.
 

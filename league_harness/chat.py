@@ -30,6 +30,7 @@ CHAT_FILE = "chat.jsonl"
 # mission's "chat_forums" replaces them.
 DEFAULT_FORUMS: dict[str, dict[str, Any]] = {}
 GENERAL = "general"  # the checker's word for the main channel
+ARCHIVE = "artifacts"  # the forum where only the harness posts
 
 STYLE = """\
 Write as you would to colleagues in a team chat: your own voice, one to three \

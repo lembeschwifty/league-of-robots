@@ -1122,8 +1122,8 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 </div></details>
 
 <h2 id="tests">Test suites</h2>
-<p><code>python -m unittest discover -s tests</code> runs 286 tests across 14 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
-<details><summary>All 14 suites, 286 tests</summary><div>
+<p><code>python -m unittest discover -s tests</code> runs 292 tests across 14 suites; CI runs them on every push and pull request (Python 3.11/3.12/3.13).</p>
+<details><summary>All 14 suites, 292 tests</summary><div>
 <table>
 <tr><th>File</th><th>Tests</th><th>What it verifies</th></tr>
 <tr><td><code>test_gates.py</code></td><td>8</td><td>each gate type passes/fails correctly; bad gate configs (unknown types, missing prompts, non-existent <code>bounce_to</code>) are rejected</td></tr>
@@ -1136,7 +1136,7 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td><code>test_check_shipping_rules.py</code></td><td>10</td><td>the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip</td></tr>
 <tr><td><code>test_handoffs.py</code></td><td>33</td><td>handoffs and prompts (ADR-016): roles see the full design and build, fixes are re-checked, full prompt packs load</td></tr>
 <tr><td><code>test_real_test_runs.py</code></td><td>25</td><td>real test runs (ADR-018): the real result decides the gate and reaches every later role; the sandbox is sealed</td></tr>
-<tr><td><code>test_team_chat.py</code></td><td>64</td><td>team chat (ADR-021): questions get answers within the limit, chat cannot sign off or stop a mission, and Discord posts arrive in order under each robot's name</td></tr>
+<tr><td><code>test_team_chat.py</code></td><td>70</td><td>team chat (ADR-021): questions get answers within the limit, chat cannot sign off or stop a mission, and Discord posts arrive in order under each robot's name</td></tr>
 <tr><td><code>test_capabilities.py</code></td><td>12</td><td>capability negotiation (ADR-012): the negotiated record, the <code>LEAGUE_CONTEXT_CHARS</code> budget override and minimum, the JSON bounce-back retry before a <code>degraded</code> mark, and explicit context degradation</td></tr>
 <tr><td><code>test_prompt_export.py</code></td><td>19</td><td>the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, <code>--write</code> touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand</td></tr>
 <tr><td><code>test_customization.py</code></td><td>17</td><td>mission-level customization (ADR-014): custom roles and extra orders validate and apply; the owner role is protected; bad keys, empty prompts and empty orders are rejected; an end-to-end run with a custom role and extra orders reaches the adapter with the base orders still embedded</td></tr>

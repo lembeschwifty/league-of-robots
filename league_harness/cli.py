@@ -87,6 +87,9 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     try:
         result = pipeline.run()
+        if channel and result["status"] == "complete":
+            channel.archive(mission["name"], mission["description"],
+                            pipeline.artifacts())
     except TestRunError as e:
         print(f"test run error: {e}", file=sys.stderr)
         return 2
