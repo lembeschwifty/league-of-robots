@@ -20,6 +20,7 @@ MAX_REPLIES = 10
 MESSAGES_PER_TURN = 3
 MAX_TOPICS = 5                # topics the robots may open in one mission
 TOPIC_CLAMP = 60              # characters in a topic's title
+OWNER_POST_LIMIT = 4000       # characters of the owner's post in a prompt
 MESSAGE_CLAMP = 1500          # characters in one message
 TRANSCRIPT_CLAMP = 8000       # characters of chat a later step receives
 CHAT_FILE = "chat.jsonl"
@@ -63,6 +64,20 @@ its own. Then add "topic" to the message, a title of two to five words, and it \
 moves to its own place. An answer stays in the topic of its question. {rest}"""
 
 
+OWNER_POST_NOTE = """\
+THE MISSION OWNER'S POST. Follow it in every discussion:
+<owner_post>
+{text}
+</owner_post>
+"""
+
+ACKNOWLEDGE_NOTE = """\
+You have not acknowledged this post yet, and you cannot open a topic before you \
+do. Put one extra message first, {{"to": "", "acknowledge": true, "text": \
+string}}: in one or two sentences of your own, say what the post asks of you in \
+your role, and anything in it that is unclear to you."""
+
+
 def _topic_key(title: str) -> str:
     """Titles that differ only in case or punctuation are the same topic."""
     return " ".join(re.findall(r"\w+", title.casefold()))
@@ -77,9 +92,11 @@ class TeamChat:
 
     def __init__(self, run_dir: str, members: dict[str, str],
                  listener: Callable[[dict[str, Any]], None] | None = None,
-                 resume: bool = False):
+                 resume: bool = False,
+                 owner_post: dict[str, str] | None = None):
         self.members = members  # role -> name, without the owner
         self.listener = listener
+        self.owner_post = owner_post or {}  # "text", and "link" in Discord
         self.path = os.path.join(run_dir, CHAT_FILE)
         self.entries: list[dict[str, Any]] = []
         self.resumed = resume and self._load()
@@ -120,42 +137,61 @@ class TeamChat:
         self._add({"kind": "status", "event": event, "stage": stage,
                    "text": text})
 
-    def say(self, role: str, message: dict[str, str], stage: str,
+    def say(self, role: str, message: dict[str, Any], stage: str,
             model: str = "", reply_to: int | None = None) -> dict[str, Any]:
         to = message["to"] if message["to"] != role else ""
-        topic = self._topic(message.get("topic", ""), reply_to)
+        acknowledges = bool(message.get("acknowledge")
+                            and role in self.unacknowledged())
+        topic = "" if acknowledges else self._topic(
+            message.get("topic", ""), reply_to, role)
         return self._add({
             "kind": "message", "stage": stage, "role": role,
             "name": self.members.get(role, role), "to": to,
             "to_name": self.members.get(to, ""), "text": message["text"],
-            "model": model, "reply_to": reply_to, "topic": topic})
+            "model": model, "reply_to": reply_to, "topic": topic,
+            **({"acknowledges": self.owner_post.get("link") or True}
+               if acknowledges else {})})
+
+    def unacknowledged(self) -> list[str]:
+        """The roles that have yet to acknowledge the owner's post."""
+        if not self.owner_post:
+            return []
+        done = {e["role"] for e in self.entries if e.get("acknowledges")}
+        return [role for role in self.members if role not in done]
 
     def topics(self) -> list[str]:
         """The topics opened in this mission, oldest first."""
         return list(dict.fromkeys(
             e["topic"] for e in self.entries if e.get("topic")))
 
-    def _topic(self, title: str, reply_to: int | None) -> str:
+    def _topic(self, title: str, reply_to: int | None, role: str) -> str:
         """The topic a message belongs to: an open one, its question's, or a
-        new one while the mission has room. "" is the main channel."""
+        new one while the mission has room and the robot has acknowledged the
+        owner's post. "" is the main channel."""
         opened = self.topics()
         key = _topic_key(title)
         for topic in opened:
             if key and key == _topic_key(topic):
                 return topic
-        if key and len(opened) < MAX_TOPICS:
+        if (key and len(opened) < MAX_TOPICS
+                and role not in self.unacknowledged()):
             return title
         return next((e.get("topic", "") for e in reversed(self.entries)
                      if reply_to is not None and e.get("id") == reply_to), "")
 
-    def _topic_note(self) -> str:
+    def _topic_note(self, role: str) -> str:
         opened = self.topics()
         rest = (f"Open topics, use one of these if it fits: "
                 f"{'; '.join(opened)}. " if opened else "")
         room = MAX_TOPICS - len(opened)
         rest += (f"At most {room} new topics can be opened in this mission."
                  if room > 0 else "No new topic can be opened.")
-        return TOPIC_NOTE.format(rest=rest)
+        note = TOPIC_NOTE.format(rest=rest)
+        if self.owner_post:
+            note += "\n" + OWNER_POST_NOTE.format(text=self.owner_post["text"])
+            if role in self.unacknowledged():
+                note += ACKNOWLEDGE_NOTE.format()
+        return note
 
     def find_member(self, name: Any) -> str:
         """The role a robot means by "to", or "" when it names no teammate.
@@ -170,7 +206,7 @@ class TeamChat:
                 if set(wanted) & set(_words(full) + _words(role))]
         return hits[0] if len(hits) == 1 else ""
 
-    def read_messages(self, value: Any) -> list[dict[str, str]]:
+    def read_messages(self, value: Any) -> list[dict[str, Any]]:
         """Messages from a reply, whatever shape the model gave them."""
         items = value if isinstance(value, list) else [value]
         found = []
@@ -188,8 +224,13 @@ class TeamChat:
                 topic = " ".join(str(topic or "").split())
                 if topic:
                     message["topic"] = topic[:TOPIC_CLAMP].rstrip()
+                if isinstance(item, dict) and item.get("acknowledge") is True:
+                    message["acknowledge"] = True
                 found.append(message)
-        return found[:MESSAGES_PER_TURN]
+        # An acknowledgement counts for the messages sent with it.
+        found.sort(key=lambda m: not m.get("acknowledge"))
+        extra = any(m.get("acknowledge") for m in found)
+        return found[:MESSAGES_PER_TURN + extra]
 
     def read_turn(self, content: str) -> list[dict[str, str]]:
         """Messages from a chat turn. Plain text instead of JSON is still an
@@ -209,7 +250,7 @@ class TeamChat:
 
     def step_note(self, role: str) -> str:
         note = STEP_NOTE.format(team=self._team(role), style=STYLE,
-                                topics=self._topic_note())
+                                topics=self._topic_note(role))
         said = self.transcript()
         return f"{said}\n\n{note}" if said else note
 
@@ -219,7 +260,7 @@ class TeamChat:
         return (f"{context}\n\n{self.transcript()}\n\n"
                 f"Your teammates now ask you:\n{asked}\n\n"
                 + TURN_NOTE.format(team=self._team(role), style=STYLE,
-                                   topics=self._topic_note()))
+                                   topics=self._topic_note(role)))
 
     def transcript(self) -> str:
         """What was said so far, oldest first; the oldest drops out when the
@@ -286,11 +327,15 @@ DEMO_MESSAGES = {
 }
 
 
-def demo_messages(role: str) -> list[dict[str, str]]:
+def demo_messages(role: str, prompt: str) -> list[dict[str, Any]]:
     to, text = DEMO_MESSAGES.get(role, ("", "Demo: my part is done."))
     message = {"to": to, "text": text}
     if role == "reviewer":
         message["topic"] = "Code structure"  # shows how a topic looks
+    if '"acknowledge": true' in prompt:
+        return [{"to": "", "acknowledge": True, "text": "Demo: I have read "
+                 "your post. With a real model, I would say here what it "
+                 "asks of me."}, message]
     return [message]
 
 

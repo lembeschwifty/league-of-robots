@@ -234,6 +234,66 @@ class TestTopics(unittest.TestCase):
         self.assertIn("Tinny Tim [topic: Rounding]: Hi", self.chat.transcript())
 
 
+class TestOwnerPost(unittest.TestCase):
+    POST = {"text": "Cite {every} claim.",
+            "link": "https://discord.com/channels/1/555/555"}
+
+    def setUp(self):
+        self.chat = TeamChat(tempfile.mkdtemp(), TEAM, owner_post=self.POST)
+
+    def say(self, role, **message):
+        messages = self.chat.read_messages({"text": "Hi", **message})
+        return self.chat.say(role, messages[0], "test")
+
+    def test_no_topic_before_the_post_is_acknowledged(self):
+        self.assertEqual(self.say("tester", topic="Rounding")["topic"], "")
+        done = self.say("tester", acknowledge=True, topic="Rounding")
+        self.assertEqual((done["acknowledges"], done["topic"]),
+                         (self.POST["link"], ""))
+        self.assertEqual(self.say("tester", topic="Rounding")["topic"],
+                         "Rounding")
+        self.assertEqual(self.chat.unacknowledged(),
+                         ["architect", "implementer"])
+
+    def test_robots_read_the_post_and_are_asked_once_to_acknowledge(self):
+        self.assertIn("Cite {every} claim.", self.chat.step_note("tester"))
+        self.assertIn('"acknowledge": true', self.chat.step_note("tester"))
+        self.say("tester", acknowledge=True)
+        self.assertIn("Cite {every} claim.", self.chat.step_note("tester"))
+        self.assertNotIn('"acknowledge": true', self.chat.step_note("tester"))
+        self.assertNotIn("acknowledges", self.say("tester", acknowledge=True))
+
+    def test_acknowledging_and_opening_a_topic_in_one_reply(self):
+        messages = self.chat.read_messages(
+            [{"text": str(n), "topic": "Rounding"} for n in range(3)]
+            + [{"text": "I will cite.", "acknowledge": True}])
+        said = [self.chat.say("tester", m, "test") for m in messages]
+        self.assertEqual([m["topic"] for m in said],
+                         ["", "Rounding", "Rounding", "Rounding"])
+
+    def test_the_demo_acknowledges_first(self):
+        heard = []
+        Pipeline({**MISSION, "chat_owner_post": self.POST}, tempfile.mkdtemp(),
+                 lambda q, s: True, chat_listener=heard.append).run()
+        said = [e for e in heard if e["kind"] == "message"]
+        self.assertIn("acknowledges", said[0])
+        self.assertIn("Code structure", [e["topic"] for e in said])
+
+    def test_a_bad_post_is_refused_before_the_mission(self):
+        for post in ("text", {}, {"text": " "}, {"text": "x" * 4001},
+                     {"text": "x", "link": "https://example.com/1/2"},
+                     {"text": "x", "url": "y"}):
+            with self.subTest(post=str(post)[:40]):
+                with self.assertRaisesRegex(ValueError, "chat_owner_post"):
+                    _validate_mission({**MISSION, "chat_owner_post": post})
+
+    def test_which_post_a_link_leads_to(self):
+        base = "https://discord.com/channels/1/555"
+        for link in (base, base + "/777", base + "/threads/777"):
+            self.assertEqual(discord.post_id(link), "555")
+        self.assertEqual(discord.post_id("https://discord.com.evil.io/1/2"), "")
+
+
 class DiscordStub(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -420,6 +480,21 @@ class TestDiscord(unittest.TestCase):
         self.assertIn("<#901>", notice["content"])
         self.assertNotIn("thread_name", second)
         self.assertIn("thread_id=901", self.server.paths[2])
+
+    def test_an_acknowledgement_goes_under_the_owners_post(self):
+        self.server.statuses = [200, (404, 10003)]
+        channel = self.channel(forum=True)
+        link = "https://discord.com/channels/1/555"
+        for text in ("one", "two"):
+            channel(self.message(text, acknowledges=link))
+        channel(self.message("three", topic="Rounding"))
+        channel.close()
+        self.assertEqual(self.places(),
+                         ["forum", "forum", "main", "forum", "main"])
+        self.assertIn("thread_id=555", self.server.paths[0])
+        self.assertNotIn("thread_name", self.server.posts[0])
+        self.assertEqual(self.server.posts[2]["content"], "**[Your post]** two")
+        self.assertIn("another channel", self.err.getvalue())
 
     def test_without_a_forum_topics_stay_in_the_main_channel(self):
         channel = self.channel()

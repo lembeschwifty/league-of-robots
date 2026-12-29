@@ -122,7 +122,7 @@ class MockAdapter:
             # uniform across dry runs and live runs (metering, ADR-008).
             "usage": {"input_tokens": 0, "output_tokens": 0,
                       "model": "mock"},
-            "messages": demo_messages(role),  # read only when chat is on
+            "messages": demo_messages(role, task),  # read only when chat is on
         }
         return output
 

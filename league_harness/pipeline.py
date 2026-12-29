@@ -27,7 +27,8 @@ from typing import Any, Callable
 from .adapters import AdapterError, build_adapter
 from .agents import (ROLES, prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
-from .chat import DEFAULT_REPLIES, MAX_REPLIES, TeamChat
+from .chat import DEFAULT_REPLIES, MAX_REPLIES, OWNER_POST_LIMIT, TeamChat
+from .discord import post_id
 from .gates import evaluate_gate, GateError, validate_gates
 from .state import MissionState
 from .test_runner import (FILE_FORMAT, TESTER_NOTE, find_runner,
@@ -277,6 +278,20 @@ def _validate_chat(mission: dict[str, Any]) -> None:
             "the most answers robots may give each other after one step.")
     if not isinstance(mission.get("chat_model", ""), str):
         raise ValueError("'chat_model' must be the name of a model.")
+    post = mission.get("chat_owner_post")
+    if post is None:
+        return
+    if (not isinstance(post, dict) or set(post) - {"text", "link"}
+            or not isinstance(post.get("text"), str) or not post["text"].strip()):
+        raise ValueError("'chat_owner_post' must be an object with the post's "
+                         "\"text\" and, for Discord, its \"link\".")
+    if len(post["text"]) > OWNER_POST_LIMIT:
+        raise ValueError("'chat_owner_post' is too long: at most "
+                         f"{OWNER_POST_LIMIT} characters.")
+    if "link" in post and not post_id(post["link"]):
+        raise ValueError("'chat_owner_post' has a \"link\" that is not a "
+                         "Discord post link. In Discord, right-click the post "
+                         "and choose Copy Link.")
 
 
 def _validate_stage_roles(mission: dict[str, Any]) -> None:
@@ -375,7 +390,7 @@ class Pipeline:
         self._chat_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
         if mission.get("chat"):
             self.chat = TeamChat(run_dir, self._chat_members(), chat_listener,
-                                 resume)
+                                 resume, mission.get("chat_owner_post"))
         if resume:
             self._seed_from_previous_run()
 

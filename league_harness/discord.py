@@ -81,6 +81,14 @@ def _username(name: str) -> str:
     return name[:80] or HARNESS_NAME
 
 
+def post_id(link: Any) -> str:
+    """The id of the forum post a Discord link leads to, or ""."""
+    found = re.fullmatch(
+        r"https://(?:(?:ptb|canary)\.)?discord(?:app)?\.com/channels/\d+/"
+        r"(\d+)(?:/(?:threads/)?\d+)?/?", str(link).strip())
+    return found[1] if found else ""
+
+
 def to_payloads(entry: dict[str, Any],
                 in_topic: bool = False) -> list[dict[str, Any]]:
     """The Discord messages for one chat entry. A topic's title is put in
@@ -98,6 +106,8 @@ def to_payloads(entry: dict[str, Any],
         head = f"**@{entry['to_name']}** " if entry.get("to_name") else ""
         if entry.get("topic") and not in_topic:
             head = f"**[{_literal(entry['topic'])}]** {head}"
+        if entry.get("acknowledges") and not in_topic:
+            head = f"**[Your post]** {head}"
         text = head + _literal(entry["text"])
     else:
         base["username"] = HARNESS_NAME
@@ -108,6 +118,13 @@ def to_payloads(entry: dict[str, Any],
         else:
             text = f"**{text}**"
     return [{**base, "content": part} for part in _split(text, MESSAGE_LIMIT)]
+
+
+POST_HINTS = {
+    UNKNOWN_CHANNEL: "it was deleted, or it is in another channel than the "
+                     "forum webhook's",
+    THREAD_LOCKED: "it is locked",
+}
 
 
 class _Refused(Exception):
@@ -249,6 +266,17 @@ class DiscordChat:
             self._handled += 1
 
     def _deliver(self, entry: dict[str, Any]) -> None:
+        owner_post = post_id(entry.get("acknowledges"))
+        if owner_post and self._forum:
+            try:
+                for payload in to_payloads(entry, in_topic=True):
+                    self._forum.post(payload, thread_id=owner_post)
+                return
+            except _Refused as e:
+                # Topics may still work, so the forum stays in use.
+                self._say("one acknowledgement could not go under your post "
+                          f"({POST_HINTS.get(e.code, str(e))}). It is in the "
+                          "main channel.")
         topic = entry.get("topic", "")
         if topic and self._forum:
             inside = to_payloads(entry, in_topic=True)
