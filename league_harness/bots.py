@@ -22,18 +22,20 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
 
-from .discord import post_id
+from .discord import OWNER_ENV, post_id
 from .discord_api import (GUILD_MESSAGES, GUILDS, MESSAGE_CONTENT, Api, ApiError,
                           Gateway, NotActive)
 from .roster import ROSTER, Member
 
 LEAD = "BENDER"  # the one bot that reads messages and keeps the records
 TOKEN_ENV = "LEAGUE_DISCORD_BOT_"
+CHANNELS_ENV = "LEAGUE_DISCORD_CHANNELS"
 COPIES = {"local": "the owner's computer", "hosted": "the hosted service"}
 BEAT_SECONDS = 30.0
 HOLD_SECONDS = 90.0    # without a confirmed beat, a copy goes quiet after this
 STALE_SECONDS = 180.0  # and the other copy takes over after this
 CATCH_UP_SECONDS = 300.0
+RECHECK_SECONDS = 60.0  # while the owner is still setting things up
 EPOCH_MS = 1420070400000  # Discord ids count milliseconds from here
 PICTURES = Path(__file__).resolve().parents[1] / "docs" / "assets" / "robots"
 MARK = re.compile(r"bot-status:(local|hosted):(\w+):(\w+)")
@@ -50,11 +52,19 @@ class BotsError(Exception):
     """The setup needs something from the owner; the text says what."""
 
 
-def load_channels(path: str) -> dict[str, Any]:
-    """Read and check the file that names the owner's server and channels."""
+def load_channels(path: str | None) -> dict[str, Any]:
+    """Read and check what names the owner's server and channels: a file, or
+    the same text in LEAGUE_DISCORD_CHANNELS, for a host without files."""
     try:
-        with open(path, encoding="utf-8-sig") as f:
-            config = json.load(f)
+        if path:
+            with open(path, encoding="utf-8-sig") as f:
+                config = json.load(f)
+        else:
+            path = CHANNELS_ENV
+            if not os.environ.get(path, "").strip():
+                raise BotsError(f"give --channels, or put the text of the channels "
+                                f"file in {path}")
+            config = json.loads(os.environ[path])
     except (OSError, ValueError) as e:
         raise BotsError(f"cannot read {path}: {e}") from None
     channels = config.get("channels") if isinstance(config, dict) else None
@@ -68,8 +78,11 @@ def load_channels(path: str) -> dict[str, Any]:
                                             and channel.get("purpose")):
             raise BotsError(f"{path}: '{name}' needs a purpose and, as "
                             "owner_post, the link to your post")
-    if config.get("owner_id") and not _is_id(config["owner_id"]):
-        raise BotsError(f"{path}: owner_id must be your numeric Discord id")
+    config["owner_id"] = (os.environ.get(OWNER_ENV, "").strip()
+                          or config.get("owner_id") or "")
+    if config["owner_id"] and not _is_id(config["owner_id"]):
+        raise BotsError(f"{path}: owner_id, or {OWNER_ENV}, must be your "
+                        "numeric Discord id")
     return config
 
 
@@ -135,18 +148,17 @@ class Lease:
         return (self._holding and time.monotonic() - steady < HOLD_SECONDS
                 and 0 <= time.time() - wall < HOLD_SECONDS)
 
-    def start(self) -> None:
-        self._find()
-        mine = self._read(self.copy)
-        if mine and mine["who"] != self._me and mine["age"] < HOLD_SECONDS \
-                and mine["state"] != "stopped":
-            raise BotsError(
-                f"the bots already run on {COPIES[self.copy]}. If you just closed "
-                "them, wait two minutes and start again")
-
     def beat(self) -> None:
         """Say that this copy lives, then see whose turn it is."""
         began = (time.monotonic(), time.time())
+        mine = self._read(self.copy)
+        if mine and mine["who"] != self._me and mine["state"] != "stopped" \
+                and mine["age"] < HOLD_SECONDS:
+            # The same copy runs twice: a host starts the new version before it
+            # ends the old one, or someone opened a second window. The one that
+            # wrote last keeps the turn.
+            self.state, self._holding = "waiting", False
+            return
         if self.state == "waiting" and not self._other_wants():
             self.state = "claiming"
         self._write()
@@ -470,9 +482,6 @@ class Program:
 
     def __init__(self, config: dict[str, Any], tokens: dict[str, str],
                  copy: str = "local", say: Callable[[str], None] = print):
-        if not config.get("owner_id"):
-            raise BotsError("the channels file has no owner_id yet. Run the same "
-                            "command with --check first")
         self.bots, self.tokens, self.say = Bots(config, tokens, say), tokens, say
         self.copy = copy
         self.halt = threading.Event()
@@ -482,9 +491,10 @@ class Program:
 
     def run(self) -> None:
         self.bots.identify()
+        if not self._set_up():
+            return
         self.lease = Lease(self.bots.lead, self.bots.attendance,
                            self.bots.ids[LEAD], self.copy)
-        self.lease.start()
         self.bots.guard = self.lease.active
         beats = threading.Thread(target=self._beats, daemon=True)
         beats.start()
@@ -495,6 +505,32 @@ class Program:
             self._offline()
             beats.join(30)
             self.lease.stop()
+
+    def _set_up(self) -> bool:
+        """Wait until nothing is missing. Says each missing thing once, so the
+        owner can fix it while the program runs. False if stopped meanwhile."""
+        while not self.halt.is_set():
+            try:
+                problems = self.bots.check()
+                if not problems and not self.bots.owner:
+                    problems = [self._ask_for_owner()]
+            except ApiError as e:
+                problems = [f"the setup could not be checked ({e})"]
+            if not problems:
+                return True
+            for problem in problems:
+                self._tell(f"still to do: {problem}")
+            self.halt.wait(RECHECK_SECONDS)
+        return False
+
+    def _ask_for_owner(self) -> str:
+        found = self.bots.find_owner()
+        if not found:
+            return ("no forum post by the owner_username in the channels file "
+                    "was found")
+        return (f"{found['username']} has the number {found['id']}. If that is "
+                f"your account, set {OWNER_ENV} to this number, or run --check. "
+                "Only that account can veto")
 
     def _beats(self) -> None:
         while not self.halt.is_set():
@@ -511,10 +547,10 @@ class Program:
             self.say(text)
 
     def _work(self) -> None:
-        arrived, due, was = False, 0.0, None
+        arrived, due, was = False, 0.0, False
         while not self.halt.is_set():
             active = self.lease.active()
-            if active != was and (active or was):
+            if active != was:
                 self.say("this copy is running the bots" if active else
                          "this copy is standing by")
             was = active

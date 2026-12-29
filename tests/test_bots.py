@@ -293,7 +293,6 @@ class TestOneCopyAtATime(WithDiscord):
     def lease(self, copy):
         lease = bots.Lease(discord_api.Api(TOKENS["BENDER"], lambda: False), HALL,
                            IDS["BENDER"], copy)
-        lease.start()
         return lease
 
     def test_the_hosted_copy_takes_over_and_hands_back(self):
@@ -377,11 +376,24 @@ class TestOneCopyAtATime(WithDiscord):
                 t.join(5)
 
     def test_the_same_copy_does_not_start_twice(self):
-        self.lease("local").beat()
-        with self.assertRaisesRegex(bots.BotsError, "already run"):
-            self.lease("local")
+        for copy in ("local", "hosted"):  # a host overlaps versions when updating
+            with self.subTest(copy):
+                old, new = self.lease(copy), self.lease(copy)
+                old.beat()
+                new.beat()
+                self.assertEqual((old.active(), new.active()), (True, False))
+                old.stop()
+                new.beat()
+                self.assertTrue(new.active())
+                new.stop()
+
+    def test_an_old_version_that_hangs_gives_way_to_the_new_one(self):
+        old, new = self.lease("hosted"), self.lease("hosted")
+        old.beat()
         self.fake.now += 100
-        self.lease("local")
+        new.beat()
+        old.beat()
+        self.assertEqual((old.active(), new.active()), (False, True))
 
     def test_a_copy_without_the_turn_posts_nothing(self):
         team = self.team()
@@ -447,10 +459,31 @@ class TestSetup(WithDiscord):
         with self.assertRaisesRegex(bots.BotsError, "another robot"):
             self.team({**TOKENS, "FRY": TOKENS["CLAMPS"]})
 
-    def test_the_program_needs_a_confirmed_owner(self):
+    def test_the_program_waits_for_the_setup_and_names_the_owner(self):
         self.config["owner_id"] = ""
-        with self.assertRaisesRegex(bots.BotsError, "--check"):
-            bots.Program(self.config, TOKENS)
+        self.fake.members.remove("CLAMPS")
+        program = bots.Program(self.config, TOKENS, say=self.said.append)
+        with mock.patch.object(bots, "RECHECK_SECONDS", 0.05):
+            thread = threading.Thread(target=program.run, daemon=True)
+            thread.start()
+            self.assertTrue(wait_for(lambda: self.said))
+            self.assertIn("Clamps is not in your server yet", self.said[0])
+            self.fake.members.add("CLAMPS")
+            self.assertTrue(wait_for(lambda: len(self.said) > 1))
+            self.assertIn(f"boss has the number {OWNER}", self.said[1])
+            time.sleep(0.2)
+            program.halt.set()
+            thread.join(5)
+        self.assertEqual(len(self.said), 2)  # each thing once
+        self.assertFalse(any(m != "GET" for _, m, _ in self.fake.requests))
+
+    def test_a_host_can_give_everything_as_variables(self):
+        config = json.dumps({**self.config, "owner_id": ""})
+        with mock.patch.dict("os.environ", {"LEAGUE_DISCORD_CHANNELS": config,
+                                            "LEAGUE_DISCORD_OWNER_ID": OWNER}):
+            self.assertEqual(bots.load_channels(None)["owner_id"], OWNER)
+        with self.assertRaisesRegex(bots.BotsError, "LEAGUE_DISCORD_CHANNELS"):
+            bots.load_channels(None)
 
     def test_every_robot_is_on_the_roster_once(self):
         self.assertEqual(len({m.key for m in ROSTER}), 24)

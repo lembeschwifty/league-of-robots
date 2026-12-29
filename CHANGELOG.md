@@ -40,7 +40,8 @@ Dates are YYYY-MM-DD.
   posts. The owner can veto by replying, and a hosted copy can take over when
   the owner's computer goes silent; only one copy is ever active. `--check`
   lists what the setup still needs. Tested against stand-ins, not yet against
-  the real Discord.
+  the real Discord. A `Dockerfile` runs the bots on a hosted service from
+  variables alone, and the program waits while the setup is unfinished.
 - With `LEAGUE_DISCORD_OWNER_ID` set, the harness mentions the mission owner in
   Discord when a mission waits for a sign-off or is stuck.
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the

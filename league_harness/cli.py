@@ -10,6 +10,7 @@ Usage:
 
 import argparse
 import json
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -144,7 +145,9 @@ def cmd_bots(args: argparse.Namespace) -> int:
         tokens = bots.load_tokens(args.tokens)
         if args.check:
             return _check_bots(args.channels, config, tokens)
-        print("bots: starting. Leave this window open; Ctrl+C stops them.")
+        # A host ends a program with SIGTERM; leave as properly as with Ctrl+C.
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
+        print("bots: starting; Ctrl+C stops them", flush=True)
         bots.Program(config, tokens, args.copy,
                      lambda text: print(f"bots: {text}", flush=True)).run()
     except (bots.BotsError, bots.ApiError) as e:
@@ -155,7 +158,7 @@ def cmd_bots(args: argparse.Namespace) -> int:
     return 0
 
 
-def _check_bots(path: str, config: dict, tokens: dict[str, str]) -> int:
+def _check_bots(path: str | None, config: dict, tokens: dict[str, str]) -> int:
     team = bots.Bots(config, tokens)
     team.identify()
     problems = team.check()
@@ -178,7 +181,10 @@ def _check_bots(path: str, config: dict, tokens: dict[str, str]) -> int:
         if answer.strip().lower() not in ("y", "yes"):
             print("bots: not confirmed, so nothing was saved")
             return 1
-        bots.save_owner(path, owner["id"])
+        if path:
+            bots.save_owner(path, owner["id"])
+        else:
+            print(f"bots: set {discord.OWNER_ENV} to {owner['id']}")
     print(f"bots: everything is ready for {', '.join(m.name for m in team.members)}")
     return 0
 
@@ -245,8 +251,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p_bots = sub.add_parser(
         "bots", help="keep the robots' own Discord bots online (no model calls)")
-    p_bots.add_argument("--channels", required=True,
-                        help="JSON file with your server, channels and post links")
+    p_bots.add_argument("--channels",
+                        help="JSON file with your server, channels and post links; "
+                             "default: its text in LEAGUE_DISCORD_CHANNELS")
     p_bots.add_argument("--tokens",
                         help="text file with LEAGUE_DISCORD_BOT_<NAME>=token lines; "
                              "default: the environment")
