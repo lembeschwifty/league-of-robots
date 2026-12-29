@@ -792,7 +792,8 @@ class Pipeline:
         for name in reversed(self.outputs):
             out = self.outputs[name] or {}
             if name in full:
-                picked[name] = self._for_context(out)
+                picked[name] = self._for_context(
+                    out, tested=self._stage_roles.get(name) == "tester")
             elif budget_left:
                 entry = {"summary": str(out.get("summary", ""))[:500],
                          "verdict": out.get("verdict", "")}
@@ -804,8 +805,12 @@ class Pipeline:
         return {name: picked[name] for name in self.outputs if name in picked}
 
     @classmethod
-    def _for_context(cls, out: dict[str, Any]) -> dict[str, Any]:
+    def _for_context(cls, out: dict[str, Any],
+                     tested: bool = False) -> dict[str, Any]:
         """An output as the next robot sees it, without the paper trail."""
+        if not tested:
+            # Other roles fill this in as true, which reads as a test result.
+            out = {k: v for k, v in out.items() if k != "tests_passed"}
         return cls._clamp_output(
             {k: v for k, v in out.items()
              if k not in ("decisions", "challenges", "usage", "design_review",

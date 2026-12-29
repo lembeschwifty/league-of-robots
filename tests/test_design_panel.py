@@ -121,6 +121,10 @@ class TestReviewRound(PanelFixture):
         design = build["context"]["outputs"]["architect"]
         self.assertEqual(design["deliverable"], "FINAL DESIGN")
         self.assertNotIn("design_review", design)
+        # Only a test step can say this; elsewhere it reads as a test result.
+        self.assertNotIn("tests_passed", design)
+        self.assertNotIn("tests_passed", self.fakes["openai"].calls[0][
+            "context"]["outputs"]["draft"])
 
     def test_no_findings_saves_the_revision_call(self):
         p = self.run_panel({"openai": lambda c: reply()})

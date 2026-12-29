@@ -304,7 +304,9 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
 OPEN_SOURCE_LOCAL_ADAPTERS = tuple(
     sorted(n for n, s in ADAPTER_REGISTRY.items() if s["open_source_local"]))
 
-REMOTE_TIMEOUT_SECONDS = 240
+# A model can think for minutes without sending anything: Gemini needed more
+# than 4 on a full design review.
+REMOTE_TIMEOUT_SECONDS = 600
 RETRY_STATUSES = (429, 500, 502, 503, 529)  # 529: Claude is overloaded
 LOCAL_TIMEOUT_SECONDS = 30  # a silent local endpoint fails fast, not in minutes
 
@@ -405,6 +407,12 @@ def _out_of_credit(reason: str) -> bool:
         "credit balance is too low", "reached your specified API usage limits"))
 
 
+def _gave_up_waiting(e: Exception, timeout: int) -> bool:
+    """The request arrived but no answer came in the full waiting time. The
+    service may bill for that work, so asking again could cost twice."""
+    return isinstance(e, TimeoutError) and timeout >= REMOTE_TIMEOUT_SECONDS
+
+
 def _refusal(reason: str, message: str) -> AdapterError:
     # A quota that is still used up after every retry will not clear soon.
     used_up = reason.startswith("HTTP 429") and "quota" in reason.lower()
@@ -452,7 +460,7 @@ class Pacer:
                     continue
                 raise _refusal(reason, f"{label} {reason}") from e
             except (OSError, http.client.HTTPException) as e:
-                if attempt < self.max_retries:
+                if attempt < self.max_retries and not _gave_up_waiting(e, timeout):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise AdapterError(f"{label} timed out: {e}") from e
@@ -490,7 +498,7 @@ class Pacer:
                     continue
                 raise _refusal(reason, f"{label} {reason}") from e
             except (OSError, http.client.HTTPException) as e:
-                if attempt < self.max_retries:
+                if attempt < self.max_retries and not _gave_up_waiting(e, timeout):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise AdapterError(f"{label} timed out: {e}") from e

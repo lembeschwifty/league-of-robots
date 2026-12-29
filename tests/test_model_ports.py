@@ -268,6 +268,18 @@ class TestOpenAICompatWire(EnvFixture):
             self.assertIn("overloaded", message)
             self.assertEqual(calls, 2)
 
+    def test_a_model_that_never_answers_is_not_paid_twice(self):
+        for stream in ("0", "1"):
+            os.environ["LEAGUE_STREAM"] = stream
+            os.environ["OPENAI_API_KEY"] = "k"
+            port = build_port("openai")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=3)
+            with mock.patch("urllib.request.urlopen",
+                            side_effect=TimeoutError("timed out")) as call, \
+                    self.assertRaises(AdapterError):
+                port.complete("sys", "user", "m")
+            self.assertEqual(call.call_count, 1)
+
     def test_an_empty_balance_is_not_retried(self):
         message, calls = self.call_failing(
             429, {"error": {"code": "insufficient_quota",
