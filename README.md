@@ -132,7 +132,7 @@ Each robot posts under its own name. You watch in Discord and still sign off in 
 "chat_forum": "research"
 ```
 
-Make one webhook in each forum, and set its address as `LEAGUE_DISCORD_FORUM_WEBHOOK_` plus the forum's name, here `LEAGUE_DISCORD_FORUM_WEBHOOK_RESEARCH` and `LEAGUE_DISCORD_FORUM_WEBHOOK_DESIGN`. Leave "require tags" off in the forum.
+Without `chat_forums`, a mission knows two forums, `research` and `projects`. Make one webhook in each forum, and set its address as `LEAGUE_DISCORD_FORUM_WEBHOOK_` plus the forum's name, here `LEAGUE_DISCORD_FORUM_WEBHOOK_RESEARCH` and `LEAGUE_DISCORD_FORUM_WEBHOOK_DESIGN`. Leave "require tags" off in the forum.
 
 Subjects do not cross between forums:
 

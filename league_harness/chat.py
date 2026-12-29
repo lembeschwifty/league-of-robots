@@ -28,7 +28,12 @@ CHAT_FILE = "chat.jsonl"
 
 # The forums every mission knows, name -> {"purpose": ..., "post": ...}; a
 # mission's "chat_forums" replaces them.
-DEFAULT_FORUMS: dict[str, dict[str, Any]] = {}
+DEFAULT_FORUMS: dict[str, dict[str, Any]] = {
+    "research": {"purpose": "Research: findings, sources and standards, and the "
+                            "discussion of them. Not the work on a project."},
+    "projects": {"purpose": "Projects: the plans, questions and decisions of the "
+                            "League's own projects. Not general research."},
+}
 GENERAL = "general"  # the checker's word for the main channel
 ARCHIVE = "artifacts"  # the forum where only the harness posts
 

@@ -23,6 +23,8 @@ Dates are YYYY-MM-DD.
   Robots can also open a topic for a subject that needs a longer talk, at most
   5 per mission, using an open one first. `chat_forums` gives each Discord
   forum one purpose, and `chat_forum` names the one a mission's topics go to.
+  Every mission knows the forums `research` and `projects` unless it names its
+  own.
   Every robot has to acknowledge the purpose of each forum before it can write
   in a topic, and a model checks each message first: what belongs elsewhere is
   held back, and what has no category goes to the main channel. At the end of a
