@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 254-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 269-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -118,6 +118,10 @@ python -m league_harness.cli run examples/missions/example-mission.json --adapte
 ```
 
 Each robot posts under its own name. You watch in Discord and still sign off in the terminal; nothing written in Discord reaches the robots. Without the address, the chat is only saved as `chat.jsonl` in the run folder. Each answer is an extra model call, at most 3 per step (`"chat_replies"` in the mission file, 0 to 10). `"chat_model"` lets a cheaper model write the answers, and `"chat": true` turns chat on for that mission.
+
+**Give topics their own place (optional).** When one subject needs a longer talk, a robot can open a topic for it, at most 5 per mission. Robots see the open topics and are told to use one that fits before opening another. To give each topic its own post in Discord, add a forum channel (Discord asks you to enable Community on the server first), create a webhook for that channel in the same way, and set its address as `LEAGUE_DISCORD_FORUM_WEBHOOK` next to the first one. Leave "require tags" off in the forum. Each new topic is announced in the main channel with a link. The robots cannot delete or rename anything. Without a forum, topics stay in the main channel with their title in front.
+
+Discord limits how fast messages may arrive, so at the end of a run the harness can take a minute or more to post the last ones.
 
 **The team:**
 

@@ -68,7 +68,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     channel = None
     if mission.get("chat"):
         try:
-            channel = discord.from_environment()
+            channel = discord.from_environment(run_dir, mission["name"])
             if channel:
                 print(f"team chat: posting to Discord as {channel.check()!r}")
             else:

@@ -18,6 +18,8 @@ from typing import Any, Callable
 DEFAULT_REPLIES = 3           # paid replies after one step, at most
 MAX_REPLIES = 10
 MESSAGES_PER_TURN = 3
+MAX_TOPICS = 5                # topics the robots may open in one mission
+TOPIC_CLAMP = 60              # characters in a topic's title
 MESSAGE_CLAMP = 1500          # characters in one message
 TRANSCRIPT_CLAMP = 8000       # characters of chat a later step receives
 CHAT_FILE = "chat.jsonl"
@@ -38,6 +40,7 @@ you are handing over and what the next teammate should watch for. A message \
 with a teammate in "to" gets an answer from them, so put open questions there \
 and not in "challenges". The chat is in addition to your work: findings, \
 verdict and deliverable stay complete without it.
+{topics}
 {style}"""
 
 TURN_NOTE = """\
@@ -49,8 +52,20 @@ so. You may disagree, with reasons. This chat does not change any work: if \
 something has to change, say exactly what and who should do it, and the next \
 steps will read it. Put a name in "to" only if you need an answer from that \
 teammate; otherwise leave it "" so that the conversation can end.
+{topics}
 Respond with ONLY a JSON object: {{"messages": [{{"to": "", "text": "..."}}]}}. \
 Use an empty list if there is nothing useful to add."""
+
+
+TOPIC_NOTE = """\
+Talk stays in the main channel unless one subject needs a longer discussion of \
+its own. Then add "topic" to the message, a title of two to five words, and it \
+moves to its own place. An answer stays in the topic of its question. {rest}"""
+
+
+def _topic_key(title: str) -> str:
+    """Titles that differ only in case or punctuation are the same topic."""
+    return " ".join(re.findall(r"\w+", title.casefold()))
 
 
 def _words(name: str) -> list[str]:
@@ -108,11 +123,39 @@ class TeamChat:
     def say(self, role: str, message: dict[str, str], stage: str,
             model: str = "", reply_to: int | None = None) -> dict[str, Any]:
         to = message["to"] if message["to"] != role else ""
+        topic = self._topic(message.get("topic", ""), reply_to)
         return self._add({
             "kind": "message", "stage": stage, "role": role,
             "name": self.members.get(role, role), "to": to,
             "to_name": self.members.get(to, ""), "text": message["text"],
-            "model": model, "reply_to": reply_to})
+            "model": model, "reply_to": reply_to, "topic": topic})
+
+    def topics(self) -> list[str]:
+        """The topics opened in this mission, oldest first."""
+        return list(dict.fromkeys(
+            e["topic"] for e in self.entries if e.get("topic")))
+
+    def _topic(self, title: str, reply_to: int | None) -> str:
+        """The topic a message belongs to: an open one, its question's, or a
+        new one while the mission has room. "" is the main channel."""
+        opened = self.topics()
+        key = _topic_key(title)
+        for topic in opened:
+            if key and key == _topic_key(topic):
+                return topic
+        if key and len(opened) < MAX_TOPICS:
+            return title
+        return next((e.get("topic", "") for e in reversed(self.entries)
+                     if reply_to is not None and e.get("id") == reply_to), "")
+
+    def _topic_note(self) -> str:
+        opened = self.topics()
+        rest = (f"Open topics, use one of these if it fits: "
+                f"{'; '.join(opened)}. " if opened else "")
+        room = MAX_TOPICS - len(opened)
+        rest += (f"At most {room} new topics can be opened in this mission."
+                 if room > 0 else "No new topic can be opened.")
+        return TOPIC_NOTE.format(rest=rest)
 
     def find_member(self, name: Any) -> str:
         """The role a robot means by "to", or "" when it names no teammate.
@@ -134,13 +177,18 @@ class TeamChat:
         for item in items:
             if isinstance(item, dict):
                 text, to = item.get("text"), item.get("to")
+                topic = item.get("topic")
             else:
-                text, to = item, ""
+                text, to, topic = item, "", ""
             text = str(text or "").strip()
             if len(text) > MESSAGE_CLAMP:
                 text = text[:MESSAGE_CLAMP].rstrip() + " [...]"
             if text:
-                found.append({"to": self.find_member(to), "text": text})
+                message = {"to": self.find_member(to), "text": text}
+                topic = " ".join(str(topic or "").split())
+                if topic:
+                    message["topic"] = topic[:TOPIC_CLAMP].rstrip()
+                found.append(message)
         return found[:MESSAGES_PER_TURN]
 
     def read_turn(self, content: str) -> list[dict[str, str]]:
@@ -160,7 +208,8 @@ class TeamChat:
                          if key != role)
 
     def step_note(self, role: str) -> str:
-        note = STEP_NOTE.format(team=self._team(role), style=STYLE)
+        note = STEP_NOTE.format(team=self._team(role), style=STYLE,
+                                topics=self._topic_note())
         said = self.transcript()
         return f"{said}\n\n{note}" if said else note
 
@@ -169,7 +218,8 @@ class TeamChat:
         asked = "\n".join(f"- {q['name']}: {q['text']}" for q in questions)
         return (f"{context}\n\n{self.transcript()}\n\n"
                 f"Your teammates now ask you:\n{asked}\n\n"
-                + TURN_NOTE.format(team=self._team(role), style=STYLE))
+                + TURN_NOTE.format(team=self._team(role), style=STYLE,
+                                   topics=self._topic_note()))
 
     def transcript(self) -> str:
         """What was said so far, oldest first; the oldest drops out when the
@@ -179,7 +229,8 @@ class TeamChat:
         said = [e for e in self.entries if e["kind"] == "message"]
         for entry in reversed(said):
             to = f" to {entry['to_name']}" if entry.get("to_name") else ""
-            line = f"{entry['name']}{to}: {entry['text']}"
+            place = f" [topic: {entry['topic']}]" if entry.get("topic") else ""
+            line = f"{entry['name']}{to}{place}: {entry['text']}"
             used += len(line)
             if used > TRANSCRIPT_CLAMP:
                 lines.append(f"[{len(said) - len(lines)} earlier messages "
@@ -237,7 +288,10 @@ DEMO_MESSAGES = {
 
 def demo_messages(role: str) -> list[dict[str, str]]:
     to, text = DEMO_MESSAGES.get(role, ("", "Demo: my part is done."))
-    return [{"to": to, "text": text}]
+    message = {"to": to, "text": text}
+    if role == "reviewer":
+        message["topic"] = "Code structure"  # shows how a topic looks
+    return [message]
 
 
 def demo_reply(role: str) -> str:

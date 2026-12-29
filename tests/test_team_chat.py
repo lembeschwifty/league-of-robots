@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from league_harness import cli, discord
-from league_harness.chat import TRANSCRIPT_CLAMP, TeamChat
+from league_harness.chat import MAX_TOPICS, TRANSCRIPT_CLAMP, TeamChat
 from league_harness.model_ports import AdapterError
 from league_harness.pipeline import Pipeline, _validate_mission
 
@@ -201,6 +201,39 @@ class TestTeamChat(unittest.TestCase):
         self.assertNotIn("old", again.transcript())
 
 
+class TestTopics(unittest.TestCase):
+    def setUp(self):
+        self.chat = TeamChat(tempfile.mkdtemp(), TEAM)
+
+    def say(self, topic="", reply_to=None):
+        message = self.chat.read_messages({"text": "Hi", "topic": topic})[0]
+        return self.chat.say("tester", message, "test", reply_to=reply_to)
+
+    def test_an_open_topic_is_used_again(self):
+        self.say("Rounding rules")
+        self.assertEqual(self.say("rounding  Rules!")["topic"], "Rounding rules")
+        self.assertEqual(self.chat.topics(), ["Rounding rules"])
+
+    def test_an_answer_stays_in_the_topic_of_its_question(self):
+        asked = self.say("Rounding")
+        self.assertEqual(self.say(reply_to=asked["id"])["topic"], "Rounding")
+        self.assertEqual(self.say()["topic"], "")
+
+    def test_only_so_many_topics_per_mission(self):
+        for n in range(MAX_TOPICS + 2):
+            self.say(f"Topic {n}")
+        self.assertEqual(len(self.chat.topics()), MAX_TOPICS)
+        self.assertEqual(self.say("One more")["topic"], "")
+        self.assertIn("No new topic", self.chat.step_note("tester"))
+
+    def test_robots_are_told_the_open_topics(self):
+        self.assertIn(f"At most {MAX_TOPICS} new", self.chat.step_note("tester"))
+        self.say("Rounding")
+        self.assertIn("use one of these if it fits: Rounding.",
+                      self.chat.step_note("architect"))
+        self.assertIn("Tinny Tim [topic: Rounding]: Hi", self.chat.transcript())
+
+
 class DiscordStub(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -208,10 +241,14 @@ class DiscordStub(BaseHTTPRequestHandler):
     def _answer(self):
         s = self.server
         status = s.statuses.pop(0) if s.statuses else 200
-        body = json.dumps({"name": "robots"}).encode()
+        status, code = status if isinstance(status, tuple) else (status, 0)
+        body = json.dumps({"name": "robots", "code": code,
+                           "channel_id": str(900 + len(s.paths))}).encode()
         self.send_response(status)
         if status == 429:
-            self.send_header("Retry-After", "0")
+            self.send_header("Retry-After", s.retry_after)
+        for name, value in s.extra_headers.items():
+            self.send_header(name, value)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -223,6 +260,7 @@ class DiscordStub(BaseHTTPRequestHandler):
         data = self.rfile.read(int(self.headers["Content-Length"]))
         self.server.posts.append(json.loads(data))
         self.server.agents.add(self.headers["User-Agent"])
+        self.server.paths.append(self.path)
         self._answer()
 
 
@@ -230,7 +268,8 @@ class TestDiscord(unittest.TestCase):
     def setUp(self):
         self.server = HTTPServer(("127.0.0.1", 0), DiscordStub)
         self.server.posts, self.server.statuses = [], []
-        self.server.agents = set()
+        self.server.agents, self.server.paths = set(), []
+        self.server.retry_after, self.server.extra_headers = "0", {}
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -239,13 +278,19 @@ class TestDiscord(unittest.TestCase):
         patched.__enter__()
         self.addCleanup(patched.__exit__, None, None, None)
         nap = mock.patch("league_harness.discord.time.sleep")
-        nap.start()
+        self.naps = nap.start()
         self.addCleanup(nap.stop)
 
-    def channel(self):
-        channel = discord.DiscordChat(WEBHOOK)
-        channel._url = f"http://127.0.0.1:{self.server.server_port}/"
+    def channel(self, forum=False, **kwargs):
+        channel = discord.DiscordChat(WEBHOOK, WEBHOOK if forum else "", **kwargs)
+        base = f"http://127.0.0.1:{self.server.server_port}"
+        channel._main.url = f"{base}/main"
+        if forum:
+            channel._forum.url = f"{base}/forum"
         return channel
+
+    def places(self):
+        return [p.split("?")[0].strip("/") for p in self.server.paths]
 
     @staticmethod
     def message(text="Hi", **extra):
@@ -316,6 +361,104 @@ class TestDiscord(unittest.TestCase):
         self.assertEqual(len(self.server.posts), 1)
         self.assertIn("The mission goes on", self.err.getvalue())
 
+    def test_slow_posting_at_the_end_loses_nothing(self):
+        # More messages than the pause at the end covers in one go.
+        channel = self.channel()
+        real_post = channel._main.post
+        def slow(payload, **query):
+            threading.Event().wait(0.03)
+            return real_post(payload, **query)
+        channel._main.post = slow
+        for n in range(20):
+            channel(self.message(str(n)))
+        channel.close(stall=0.2)
+        self.assertEqual([m["content"] for m in self.server.posts],
+                         [str(n) for n in range(20)])
+
+    def test_closing_ends_when_discord_hangs(self):
+        channel = self.channel()
+        hang = threading.Event()
+        self.addCleanup(hang.set)
+        channel._main.post = lambda payload, **query: hang.wait(30)
+        channel(self.message())
+        channel.close(stall=0.05)
+        self.assertIn("does not respond", self.err.getvalue())
+
+    def test_many_slow_down_answers_do_not_lose_a_message(self):
+        self.server.statuses = [429] * 8
+        channel = self.channel()
+        channel(self.message())
+        channel.close()
+        self.assertEqual((len(self.server.posts), channel.problem), (9, ""))
+
+    def test_pauses_before_the_limit_is_reached(self):
+        self.server.extra_headers = {"X-RateLimit-Remaining": "0",
+                                     "X-RateLimit-Reset-After": "1.5"}
+        channel = self.channel()
+        channel(self.message())
+        channel.close()
+        self.naps.assert_called_once_with(1.5)
+
+    def test_a_very_long_wait_stops_posting_instead_of_ignoring_it(self):
+        self.server.statuses, self.server.retry_after = [429], "3600"
+        channel = self.channel()
+        channel(self.message())
+        channel.close()
+        self.assertEqual(len(self.server.posts), 1)
+        self.assertIn("slow down", channel.problem)
+
+    def test_a_topic_becomes_one_forum_post(self):
+        channel = self.channel(forum=True, mission="t-chat")
+        for text in ("one", "two"):
+            channel(self.message(text, topic="Rounding"))
+        channel(self.message("main talk"))
+        channel.close()
+        self.assertEqual(self.places(), ["forum", "main", "forum", "main"])
+        first, notice, second, _ = self.server.posts
+        self.assertEqual(first["thread_name"], "Rounding (t-chat)")
+        self.assertEqual(first["content"], "one")
+        self.assertIn("<#901>", notice["content"])
+        self.assertNotIn("thread_name", second)
+        self.assertIn("thread_id=901", self.server.paths[2])
+
+    def test_without_a_forum_topics_stay_in_the_main_channel(self):
+        channel = self.channel()
+        channel(self.message("one", topic="Rounding"))
+        channel.close()
+        self.assertEqual(self.server.posts[0]["content"], "**[Rounding]** one")
+
+    def test_a_forum_that_refuses_loses_no_message(self):
+        self.server.statuses = [(400, 220003)]
+        channel = self.channel(forum=True)
+        for text in ("one", "two"):
+            channel(self.message(text, topic="Rounding"))
+        channel.close()
+        self.assertEqual(self.places(), ["forum", "main", "main"])
+        self.assertEqual(self.server.posts[2]["content"], "**[Rounding]** two")
+        self.assertIn("not on a forum channel", self.err.getvalue())
+
+    def test_a_topic_the_owner_deleted_is_opened_again(self):
+        self.server.statuses = [200, 200, (404, 10003)]
+        channel = self.channel(forum=True)
+        for text in ("one", "two"):
+            channel(self.message(text, topic="Rounding"))
+        channel.close()
+        self.assertEqual(self.server.posts[3]["thread_name"], "Rounding")
+        self.assertEqual(self.server.posts[3]["content"], "two")
+
+    def test_a_resumed_mission_goes_on_in_its_topics(self):
+        run_dir = tempfile.mkdtemp()
+        def session(event):
+            channel = self.channel(forum=True, run_dir=run_dir)
+            channel({"kind": "status", "event": event, "text": "x"})
+            channel(self.message("hi", topic="Rounding"))
+            channel.close()
+            return "thread_name" in [m for m, p in zip(
+                self.server.posts, self.places()) if p == "forum"][-1]
+        self.assertTrue(session("start"))
+        self.assertFalse(session("resume"))
+        self.assertTrue(session("start"))
+
     def test_a_refused_message_does_not_stop_the_next(self):
         self.server.statuses = [400]
         channel = self.channel()
@@ -364,6 +507,12 @@ class TestCli(unittest.TestCase):
         code, _, err, saved = self.run_cli({discord.WEBHOOK_ENV: "secret-token"}, "--chat")
         self.assertEqual((code, saved), (2, []))
         self.assertNotIn("secret-token", err)
+
+    def test_a_forum_alone_is_not_enough(self):
+        code, _, err, _ = self.run_cli({discord.WEBHOOK_ENV: "",
+                                        discord.FORUM_ENV: WEBHOOK}, "--chat")
+        self.assertEqual(code, 2)
+        self.assertIn(discord.WEBHOOK_ENV, err)
 
     def test_nothing_is_posted_unless_chat_is_on(self):
         with mock.patch.object(discord, "from_environment") as used:
