@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 296-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 327-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -148,7 +148,30 @@ python -m league_harness.cli archive mission.json --run runs/my-mission
 
 **Be mentioned when you are needed (optional).** Set `LEAGUE_DISCORD_OWNER_ID` to your Discord user ID, and the harness mentions you once when a mission waits for your sign-off or is stuck. You still sign off in the terminal.
 
-The robots cannot delete or rename anything. A webhook cannot read what you write in Discord, so when you edit your post, or reply to a robot there, change the text in the mission file too.
+**Give each robot its own Discord account (optional).** One program keeps the robots' own bots in your server, shown as idle, and makes no model calls. Each bot introduces itself in the attendance channel, pins that, and acknowledges your post in every forum. Reply to any message with "veto" and your reason, and Bender records and pins it; "lift veto" takes it back. Only your account number counts. Missions do not read these vetoes yet.
+
+```bash
+python -m league_harness.cli bots --channels channels.json --tokens bot-tokens.txt --check
+python -m league_harness.cli bots --channels channels.json --tokens bot-tokens.txt
+```
+
+`--check` posts nothing and lists what is still missing, with an invite link for each bot. The tokens file has one `LEAGUE_DISCORD_BOT_<NAME>=token` line per robot; treat it like a password file. `league_harness/roster.py` has the names. The channels file looks like this:
+
+```json
+{
+  "server": "server id",
+  "owner_username": "your Discord username",
+  "attendance": "attendance",
+  "channels": {
+    "attendance": {"channel": "channel id"},
+    "research": {"purpose": "what belongs there", "owner_post": "link to your post in that forum"}
+  }
+}
+```
+
+A second copy with `--copy hosted` stands by on another machine. It takes over about three minutes after your computer goes silent and hands back when it returns.
+
+The mission chat cannot delete or rename anything. A webhook cannot read what you write in Discord, so when you edit your post, or reply to a robot there, change the text in the mission file too.
 
 Discord limits how fast messages may arrive, so at the end of a run the harness can take a minute or more to post the last ones.
 

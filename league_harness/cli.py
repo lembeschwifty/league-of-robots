@@ -4,6 +4,7 @@ Usage:
     python -m league_harness.cli run mission.json [--adapter <name>] [--auto-approve] [--resume] [--chat] [--out runs/]
     python -m league_harness.cli validate mission.json
     python -m league_harness.cli archive mission.json --run runs/my-mission
+    python -m league_harness.cli bots --channels channels.json --tokens bot-tokens.txt [--check]
     python -m league_harness.cli export-prompts --skills-dir ../skills --out prompts [--write]
 """
 
@@ -17,7 +18,7 @@ from .adapters import AdapterError
 from .model_ports import ADAPTER_REGISTRY
 from .pipeline import Pipeline, load_mission, resolve_stages
 from .test_runner import TestRunError
-from . import archive, discord, prompt_export
+from . import archive, bots, discord, prompt_export
 
 
 def _prompt_sign_off() -> str:
@@ -136,6 +137,52 @@ def cmd_archive(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bots(args: argparse.Namespace) -> int:
+    """Check the bots' setup, or keep them online until stopped."""
+    try:
+        config = bots.load_channels(args.channels)
+        tokens = bots.load_tokens(args.tokens)
+        if args.check:
+            return _check_bots(args.channels, config, tokens)
+        print("bots: starting. Leave this window open; Ctrl+C stops them.")
+        bots.Program(config, tokens, args.copy,
+                     lambda text: print(f"bots: {text}", flush=True)).run()
+    except (bots.BotsError, bots.ApiError) as e:
+        print(f"bots: {e}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("bots: stopped")
+    return 0
+
+
+def _check_bots(path: str, config: dict, tokens: dict[str, str]) -> int:
+    team = bots.Bots(config, tokens)
+    team.identify()
+    problems = team.check()
+    for problem in problems:
+        print(f"- {problem}")
+    if problems:
+        print(f"bots: {len(problems)} thing(s) left to do, then run this again")
+        return 1
+    if not config.get("owner_id"):
+        owner = team.find_owner()
+        if not owner:
+            print("bots: no forum post by the owner_username in the channels file "
+                  "was found", file=sys.stderr)
+            return 2
+        try:
+            answer = input(f"Is {owner['username']} (number {owner['id']}) your "
+                           "Discord account? Only it can veto. Type yes: ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            print("bots: not confirmed, so nothing was saved")
+            return 1
+        bots.save_owner(path, owner["id"])
+    print(f"bots: everything is ready for {', '.join(m.name for m in team.members)}")
+    return 0
+
+
 def cmd_export_prompts(args: argparse.Namespace) -> int:
     try:
         report = prompt_export.export(
@@ -195,6 +242,20 @@ def main(argv: list[str] | None = None) -> int:
     p_arc.add_argument("--run", required=True,
                        help="the mission's run folder, with its stages.json")
     p_arc.set_defaults(func=cmd_archive)
+
+    p_bots = sub.add_parser(
+        "bots", help="keep the robots' own Discord bots online (no model calls)")
+    p_bots.add_argument("--channels", required=True,
+                        help="JSON file with your server, channels and post links")
+    p_bots.add_argument("--tokens",
+                        help="text file with LEAGUE_DISCORD_BOT_<NAME>=token lines; "
+                             "default: the environment")
+    p_bots.add_argument("--copy", choices=sorted(bots.COPIES), default="local",
+                        help="'hosted' stands by and takes over when the local "
+                             "copy goes silent")
+    p_bots.add_argument("--check", action="store_true",
+                        help="say what is missing in the setup; posts nothing")
+    p_bots.set_defaults(func=cmd_bots)
 
     p_exp = sub.add_parser(
         "export-prompts",

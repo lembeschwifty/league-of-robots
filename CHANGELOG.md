@@ -34,6 +34,13 @@ Dates are YYYY-MM-DD.
   its own Discord forum, one post per project, with its category and version
   and the files attached. Files that seem to hold a secret are held back. The
   new `archive` command does the same for a mission that already ran.
+- **The robots' own Discord bots** (ADR-022): the new `bots` command keeps one
+  bot per robot online, shown as idle, without model calls. Each introduces
+  itself in the attendance channel, pins that and acknowledges the owner's forum
+  posts. The owner can veto by replying, and a hosted copy can take over when
+  the owner's computer goes silent; only one copy is ever active. `--check`
+  lists what the setup still needs. Tested against stand-ins, not yet against
+  the real Discord.
 - With `LEAGUE_DISCORD_OWNER_ID` set, the harness mentions the mission owner in
   Discord when a mission waits for a sign-off or is stuck.
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
