@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 292-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 296-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -140,7 +140,13 @@ Subjects do not cross between forums:
 - The mission decides the forum, never the robot, and two webhooks in one channel are refused.
 - A model checks each message before it enters a forum, which is one extra call. What belongs in another forum is held back; what has no category, or is unclear, goes to the main channel. The check is a judgment and can be wrong.
 
-**Archive what each project makes (optional).** Make a forum channel for it with its own webhook, and set the address as `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS`. When a mission with chat on is complete, the harness puts its work there: one post per project, and in it one message per category (Design, Prototype, Build, Tests, Reviews, Release, Records) with the files attached. Running the same mission again adds only what changed, as a new version. Robots cannot post in this forum, and archiving needs no model call.
+**Archive what each project makes (optional).** Make a forum channel for it with its own webhook, and set the address as `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS`. In a mission with chat on, the harness then posts each step's work there as soon as the step is done: one post per project, one message per version, labelled Design, Prototype, Code, Tests, Reviews, Release or Debrief, with the files attached. A version that did not pass says so, and the next one says what it replaces. Files that seem to hold a password or key are held back; the check knows the common kinds and your own variables, not every secret. Robots cannot post in this forum, and archiving needs no model call. For a mission that already ran:
+
+```bash
+python -m league_harness.cli archive mission.json --run runs/my-mission
+```
+
+**Be mentioned when you are needed (optional).** Set `LEAGUE_DISCORD_OWNER_ID` to your Discord user ID, and the harness mentions you once when a mission waits for your sign-off or is stuck. You still sign off in the terminal.
 
 The robots cannot delete or rename anything. A webhook cannot read what you write in Discord, so when you edit your post, or reply to a robot there, change the text in the mission file too.
 

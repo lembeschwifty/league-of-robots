@@ -18,7 +18,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from unittest import mock
 
-from league_harness import cli, discord
+from league_harness import archive, cli, discord
 from league_harness.chat import MAX_TOPICS, TRANSCRIPT_CLAMP, TeamChat
 from league_harness.model_ports import AdapterError
 from league_harness.pipeline import Pipeline, _validate_mission
@@ -383,24 +383,72 @@ class TestForums(unittest.TestCase):
 
 
 class TestArchive(unittest.TestCase):
-    def test_a_missions_work_is_sorted_by_the_step_that_made_it(self):
-        _, p, _ = run()
-        p.outputs["implementer"]["deliverable"] = (
-            "## File: app/main.py\n```python\nprint(1)\n```\n")
-        p.outputs["poem"] = {"summary": "An extra step."}
-        work = p.artifacts()
-        self.assertEqual(list(work), ["Design", "Prototype", "Build", "Tests",
-                                      "Reviews", "Release", "Records",
-                                      "Other work"])
-        self.assertEqual(set(work["Reviews"]), {"review.md", "security.md",
-                                                "qa.md", "uat.md"})
-        self.assertIn("decisions.md", work["Records"])
-        self.assertIn(b"architect work", work["Design"]["architect.md"])
-        with zipfile.ZipFile(io.BytesIO(work["Build"]["implementer-files.zip"])) as z:
+    def test_every_step_is_archived_after_its_gate(self):
+        items = []
+        code = "## File: app/main.py\n```python\nprint(1)\n```\n"
+        p = Pipeline({**MISSION, "chat": False}, tempfile.mkdtemp(),
+                     lambda q, s: True, archiver=items.append)
+        p.adapter = ChattyAdapter()
+        real, failed = p.adapter.run_stage, []
+        def run_stage(role, system_prompt, task, context, stage, model=None):
+            out = real(role, system_prompt, task, context, stage, model)
+            if stage == "implementer":
+                out["deliverable"] = code
+            if stage == "test" and not failed:
+                failed.append(1)
+                out["tests_passed"] = False
+            return out
+        p.adapter.run_stage = run_stage
+        p.run()
+        seen = [(i["category"], i["stage"], i["passed"]) for i in items]
+        self.assertEqual(seen[:6], [
+            ("Design", "architect", True), ("Prototype", "prototype", True),
+            ("Code", "implementer", True), ("Tests", "test", False),
+            ("Code", "implementer", True), ("Tests", "test", True)])
+        self.assertEqual({s for c, s, _ in seen if c == "Reviews"},
+                         {"review", "security", "qa", "uat"})
+        self.assertEqual(seen[-1], ("Debrief", "records", True))
+        self.assertEqual(archive.category("poem"), "Other work")
+        self.assertFalse({"final-gate", "interface-signoff"} & {s for _, s, _ in seen})
+        with zipfile.ZipFile(io.BytesIO(items[2]["files"]["implementer-files.zip"])) as z:
             self.assertEqual(z.read("app/main.py"), b"print(1)\n")
-        self.assertFalse([n for files in work.values() for n in files
-                          if "signoff" in n or "final-gate" in n])
-        self.assertEqual(work, p.artifacts())
+        self.assertEqual(items[2]["files"], items[4]["files"])
+
+    def test_a_finished_mission_can_be_archived_later(self):
+        run_dir = tempfile.mkdtemp()
+        p = Pipeline(MISSION, run_dir, lambda q, s: True)
+        p.run()
+        path = Path(run_dir) / "mission.json"
+        path.write_text(json.dumps(MISSION), encoding="utf-8")
+        channel = mock.Mock(has_archive=True)
+        with mock.patch.object(discord, "from_environment", return_value=channel), \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = cli.main(["archive", str(path), "--run", run_dir])
+        stages = [c.args[0]["stage"] for c in channel.archive.call_args_list]
+        self.assertEqual((code, stages[0], stages[-1]), (0, "architect", "records"))
+        self.assertNotIn("final-gate", stages)
+        channel.close.assert_called_once()
+
+    def test_archiving_without_an_address_says_what_to_set(self):
+        run_dir = tempfile.mkdtemp()
+        path = Path(run_dir) / "mission.json"
+        path.write_text(json.dumps(MISSION), encoding="utf-8")
+        Pipeline(MISSION, run_dir, lambda q, s: True).run()
+        err = io.StringIO()
+        with mock.patch.dict(os.environ, {discord.WEBHOOK_ENV: ""}), \
+                contextlib.redirect_stderr(err):
+            code = cli.main(["archive", str(path), "--run", run_dir])
+        self.assertEqual(code, 2)
+        self.assertIn("FORUM_WEBHOOK_ARTIFACTS", err.getvalue())
+
+    def test_secrets_are_recognised(self):
+        for text in (WEBHOOK + "x" * 20, "ghp_" + "a" * 36, "sk-ant-" + "a" * 30,
+                     "-----BEGIN RSA PRIVATE " + "KEY-----"):
+            with self.subTest(text=text[:12]):
+                self.assertTrue(archive.find_secret(f"see {text} here"))
+        for text in ("A task-list-with-a-long-name-in-kebab-case", "The API key goes "
+                     "in ANTHROPIC_API_KEY.", "sk-short"):
+            self.assertEqual(archive.find_secret(text), "")
 
 
 class DiscordStub(BaseHTTPRequestHandler):
@@ -626,62 +674,88 @@ class TestDiscord(unittest.TestCase):
         self.assertEqual(self.places(), ["main"])
         self.assertNotIn("colours", self.server.posts[0]["content"])
 
-    WORK = {"Design": {"architect.md": b"# plan"},
-            "Build": {f"{n}.md": b"x" for n in range(12)}}
+    @staticmethod
+    def work(text="# plan", stage="architect", passed=True, **out):
+        return archive.item({"name": "t-chat", "description": "A converter."},
+                            stage, "the work", {"summary": text, **out}, passed)
 
     def archived(self):
         return [(m.get("thread_name", ""), m["content"], sorted(m.get("files", {})))
                 for m, p in zip(self.server.posts, self.places())
                 if p == "artifacts"]
 
-    def test_the_archive_is_one_post_per_project_sorted_by_category(self):
+    def test_the_archive_is_one_post_per_project_with_labelled_work(self):
         channel = self.channel(forum=True)
-        channel.archive("t-chat", "Build a converter.", self.WORK)
+        channel.archive(self.work())
+        channel.archive(self.work("Bug", "test", passed=False))
+        channel.archive(self.work("Fixed", "test"))
         channel.close()
-        opened, design, *build = self.archived()
-        self.assertEqual(opened, ("t-chat", "Build a converter.", []))
-        self.assertEqual(design, ("", "**Design**", ["architect.md"]))
-        self.assertEqual([len(files) for *_, files in build], [10, 2])
+        self.assertEqual(self.archived(), [
+            ("t-chat", "A converter.", []),
+            ("", "**Design**: the work, version 1", ["architect.md"]),
+            ("", "**Tests**: the work, version 1\nNot passed: this version goes "
+                 "back for a fix.", ["test.md"]),
+            ("", "**Tests**: the work, version 2, replaces version 1", ["test.md"])])
         self.assertIn("thread_id=901", self.server.paths[1])
-        self.assertEqual(self.server.posts[1]["files"]["architect.md"], b"# plan")
-        self.assertIn("<#901>", self.server.posts[-1]["content"])
+        self.assertIn(b"# plan", self.server.posts[1]["files"]["architect.md"])
+        self.assertIn("<#901>", self.server.posts[2]["content"])
 
-    def test_a_later_run_adds_only_what_changed(self):
+    def test_a_later_run_skips_what_is_archived(self):
         run_dir = tempfile.mkdtemp()
-        for text in (b"one", b"one", b"two"):
+        for text in ("one", "one", "two"):
             channel = self.channel(forum=True, run_dir=run_dir)
-            channel.archive("t", "About.", {"Design": {"a.md": text},
-                                            "Tests": {"b.md": b"same"}})
+            channel.archive(self.work(text))
             channel.close()
         self.assertEqual([content for _, content, _ in self.archived()],
-                         ["About.", "**Design**", "**Tests**",
-                          "**Design** (new version)"])
+                         ["A converter.", "**Design**: the work, version 1",
+                          "**Design**: the work, version 2, replaces version 1"])
 
     def test_a_deleted_archive_post_is_made_again(self):
         run_dir = tempfile.mkdtemp()
-        for text in (b"one", b"two"):
+        for text in ("one", "two"):
             channel = self.channel(forum=True, run_dir=run_dir)
-            channel.archive("t", "About.", {"Design": {"a.md": text}})
+            channel.archive(self.work(text))
             channel.close()
             self.server.statuses = [(404, 10003)]
         self.assertEqual([title for title, *_ in self.archived()],
-                         ["t", "", "", "t", ""])
+                         ["t-chat", "", "", "t-chat", ""])
 
-    def test_a_file_that_is_too_large_is_named_and_left_out(self):
+    def test_a_secret_or_a_large_file_is_not_posted(self):
         channel = self.channel(forum=True)
+        with mock.patch.dict(os.environ, {"SOME_API_KEY": "hunter2-hunter2"}):
+            channel.archive(self.work("The key is hunter2-hunter2."))
         with mock.patch.object(discord, "FILE_LIMIT", 3):
-            channel.archive("t", "About.", {"Build": {"big.zip": b"1234"}})
+            channel.archive(self.work(stage="prototype"))
             channel.close()
-        self.assertIn("big.zip is too large", self.archived()[1][1])
+        _, secret, large = self.archived()
+        self.assertIn("the value of SOME_API_KEY", secret[1])
+        self.assertIn("Too large for Discord", large[1])
+        self.assertEqual((secret[2], large[2]), ([], []))
 
-    def test_an_archive_that_refuses_is_reported(self):
+    def test_an_archive_that_refuses_is_reported_once(self):
         self.server.statuses = [(400, 40067)]
         channel = self.channel(forum=True)
-        channel.archive("t", "About.", self.WORK)
+        channel.archive(self.work())
+        channel.archive(self.work("two"))
         channel(self.message("still here"))
         channel.close()
-        self.assertIn("requires a tag", self.err.getvalue())
-        self.assertEqual(self.server.posts[-1]["content"], "still here")
+        self.assertEqual(self.err.getvalue().count("requires a tag"), 1)
+        self.assertEqual(self.places(), ["artifacts", "main"])
+
+    def test_the_owner_is_mentioned_only_when_needed(self):
+        owner = "123456789012345678"
+        with mock.patch.dict(os.environ, {discord.OWNER_ENV: owner}):
+            def post(event):
+                return discord.to_payloads({"kind": "status", "event": event,
+                                            "text": "Approve?"})[0]
+            for event in ("sign-off", "blocked", "needs-owner"):
+                self.assertEqual(post(event)["content"], f"<@{owner}> **Approve?**")
+                self.assertEqual(post(event)["allowed_mentions"]["users"], [owner])
+            self.assertNotIn(owner, str(post("working")) + str(post("complete")))
+            self.assertEqual(discord.to_payloads(self.message(f"<@{owner}>"))[0][
+                "allowed_mentions"], {"parse": []})
+        with mock.patch.dict(os.environ, {discord.OWNER_ENV: "a name"}):
+            self.assertEqual(post("sign-off")["content"], "**Approve?**")
 
     def test_two_webhooks_in_one_channel_are_refused(self):
         channel = self.channel(forum=True)

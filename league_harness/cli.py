@@ -3,6 +3,7 @@
 Usage:
     python -m league_harness.cli run mission.json [--adapter <name>] [--auto-approve] [--resume] [--chat] [--out runs/]
     python -m league_harness.cli validate mission.json
+    python -m league_harness.cli archive mission.json --run runs/my-mission
     python -m league_harness.cli export-prompts --skills-dir ../skills --out prompts [--write]
 """
 
@@ -14,9 +15,9 @@ from pathlib import Path
 
 from .adapters import AdapterError
 from .model_ports import ADAPTER_REGISTRY
-from .pipeline import Pipeline, load_mission
+from .pipeline import Pipeline, load_mission, resolve_stages
 from .test_runner import TestRunError
-from . import discord, prompt_export
+from . import archive, discord, prompt_export
 
 
 def _prompt_sign_off() -> str:
@@ -79,7 +80,8 @@ def cmd_run(args: argparse.Namespace) -> int:
             return 2
     try:
         pipeline = Pipeline(mission, run_dir, human_gate, resume=args.resume,
-                            chat_listener=channel)
+                            chat_listener=channel,
+                            archiver=channel and channel.archive)
     except AdapterError as e:
         print(f"adapter error: {e}", file=sys.stderr)
         return 2
@@ -87,9 +89,6 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     try:
         result = pipeline.run()
-        if channel and result["status"] == "complete":
-            channel.archive(mission["name"], mission["description"],
-                            pipeline.artifacts())
     except TestRunError as e:
         print(f"test run error: {e}", file=sys.stderr)
         return 2
@@ -112,6 +111,28 @@ def cmd_validate(args: argparse.Namespace) -> int:
         print(f"invalid mission spec: {e}", file=sys.stderr)
         return 2
     print(f"{args.mission}: valid mission spec")
+    return 0
+
+
+def cmd_archive(args: argparse.Namespace) -> int:
+    """Put a mission that already ran in the archive forum."""
+    try:
+        mission = load_mission(args.mission)
+        with open(Path(args.run) / "stages.json", encoding="utf-8") as f:
+            entries = json.load(f)["stages"]
+        channel = discord.from_environment(args.run, {"name": mission["name"]})
+        if not channel or not channel.has_archive:
+            raise ValueError(f"set {discord.WEBHOOK_ENV} and "
+                             f"{discord.forum_env(discord.ARCHIVE)} first")
+        channel.check()
+    except (OSError, ValueError, KeyError, discord.DiscordError) as e:
+        print(f"archive: {e}", file=sys.stderr)
+        return 2
+    items = archive.from_run(mission, resolve_stages(mission), entries, args.run)
+    for item in items:
+        channel.archive(item)
+    channel.close()
+    print(f"archive: {len(items)} pieces of work handled")
     return 0
 
 
@@ -167,6 +188,13 @@ def main(argv: list[str] | None = None) -> int:
     p_val = sub.add_parser("validate", help="validate a mission spec")
     p_val.add_argument("mission")
     p_val.set_defaults(func=cmd_validate)
+
+    p_arc = sub.add_parser(
+        "archive", help="put a mission that already ran in the Discord archive")
+    p_arc.add_argument("mission")
+    p_arc.add_argument("--run", required=True,
+                       help="the mission's run folder, with its stages.json")
+    p_arc.set_defaults(func=cmd_archive)
 
     p_exp = sub.add_parser(
         "export-prompts",

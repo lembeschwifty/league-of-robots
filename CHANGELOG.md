@@ -28,9 +28,12 @@ Dates are YYYY-MM-DD.
   held back, and what has no category goes to the main channel. At the end of a
   run the harness waits until Discord has taken the last messages.
 - **Archive of each project's artifacts** (ADR-021): with
-  `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS` set, a completed mission's work goes
-  to its own Discord forum, one post per project, sorted by category, with the
-  files attached. A later run adds only what changed.
+  `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS` set, the work of each step goes to
+  its own Discord forum, one post per project, with its category and version
+  and the files attached. Files that seem to hold a secret are held back. The
+  new `archive` command does the same for a mission that already ran.
+- With `LEAGUE_DISCORD_OWNER_ID` set, the harness mentions the mission owner in
+  Discord when a mission waits for a sign-off or is stuck.
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
   harness runs the builder's and Tinny Tim's unittest files after the test
   step. The real result decides the gate, and every later robot and the

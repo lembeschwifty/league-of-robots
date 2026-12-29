@@ -8,7 +8,7 @@ Forum channels are optional, each with its own webhook. A mission names the one
 forum its topics belong to, and each topic becomes a post there. Whatever has no
 forum, or cannot be placed in it for certain, goes to the main channel, never to
 another forum. The forum "artifacts" is the archive: only the harness posts
-there, one post per project with its work sorted by category. A webhook can
+there, one post per project, each step's work labelled with its category. A webhook can
 open posts, but it cannot delete, rename or manage anything.
 
 The webhook addresses work like passwords. They are read from
@@ -31,13 +31,13 @@ import urllib.request
 import uuid
 from typing import Any
 
+from .archive import find_secret
 from .chat import ARCHIVE, DEFAULT_FORUMS
 
 WEBHOOK_ENV = "LEAGUE_DISCORD_WEBHOOK"
 FORUM_ENV = "LEAGUE_DISCORD_FORUM_WEBHOOK"
 TOPICS_FILE = "discord-topics.json"
 ARCHIVE_FILE = "discord-archive.json"
-FILES_PER_MESSAGE = 10
 FILE_LIMIT = 10 * 1024 * 1024  # bytes; Discord takes at least this much
 MESSAGE_LIMIT = 2000
 AVATARS = ("https://raw.githubusercontent.com/lembeschwifty/league-of-robots/"
@@ -49,7 +49,11 @@ HARNESS_NAME = "League of Robots"
 SUPPRESS_EMBEDS = 1 << 2
 SUPPRESS_NOTIFICATIONS = 1 << 12
 # Only these statuses may ring the owner's phone.
-NOTIFY_EVENTS = frozenset({"sign-off", "complete", "blocked", "stopped"})
+NOTIFY_EVENTS = frozenset({"sign-off", "complete", "blocked", "stopped",
+                           "needs-owner"})
+# These mention the owner by name, once per question.
+MENTION_EVENTS = frozenset({"sign-off", "blocked", "stopped", "needs-owner"})
+OWNER_ENV = "LEAGUE_DISCORD_OWNER_ID"
 MAX_ATTEMPTS = 5
 MAX_RATE_LIMITS = 20           # "slow down" answers to one message
 MAX_WAIT_SECONDS = 120.0       # longest pause Discord may ask for
@@ -135,6 +139,10 @@ def to_payloads(entry: dict[str, Any],
             text = f"-# {' '.join(text.split())}"  # small grey line
         else:
             text = f"**{text}**"
+            owner = os.environ.get(OWNER_ENV, "").strip()
+            if entry["event"] in MENTION_EVENTS and re.fullmatch(r"\d{15,22}", owner):
+                text = f"<@{owner}> {text}"
+                base["allowed_mentions"] = {"parse": [], "users": [owner]}
     return [{**base, "content": part} for part in _split(text, MESSAGE_LIMIT)]
 
 
@@ -281,6 +289,7 @@ class DiscordChat:
         self._mission = mission
         self._topics_path = os.path.join(run_dir, TOPICS_FILE) if run_dir else ""
         self._archive_path = os.path.join(run_dir, ARCHIVE_FILE) if run_dir else ""
+        self._archived = self._load(self._archive_path)  # post and versions
         self._topics = self._load_topics()  # "forum/topic" -> id of its post
         self._queue: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
@@ -307,13 +316,15 @@ class DiscordChat:
             self._thread.start()
         self._queue.put(entry)
 
-    def archive(self, project: str, about: str,
-                work: dict[str, dict[str, bytes]]) -> None:
-        """Put a finished project's work, category -> file name -> content, in
-        the archive forum. Without that forum nothing is posted."""
-        if ARCHIVE in self._forums and work:
-            self({"event": "archive", "project": project, "about": about,
-                  "work": work})
+    @property
+    def has_archive(self) -> bool:
+        return ARCHIVE in self._forums
+
+    def archive(self, item: dict[str, Any]) -> None:
+        """Put one step's work, an item from `archive.py`, in the archive forum.
+        Without that forum nothing is posted."""
+        if ARCHIVE in self._forums and item["files"]:
+            self(item)
 
     def _work(self) -> None:
         while (entry := self._queue.get()) is not None:
@@ -407,54 +418,72 @@ class DiscordChat:
                     "content": f"-# New topic in {forum}, {_literal(topic)}{link}"})
         return True
 
-    def _archive(self, entry: dict[str, Any]) -> None:
-        """One post per project. A later run of the same project goes on in its
-        post, with only the categories that changed."""
-        hook = self._forums[ARCHIVE]
-        project = entry["project"]
-        saved = self._load(self._archive_path)
-        post, sent = str(saved.get("post") or ""), saved.get("sent")
-        sent = dict(sent) if isinstance(sent, dict) else {}
+    def _archive(self, item: dict[str, Any]) -> None:
+        """One post per project, one message per version of a step's work. A later
+        run of the project goes on in its post and skips what is there."""
+        hook = self._forums.get(ARCHIVE)
+        if not hook:
+            return
+        saved = self._archived
+        post = str(saved.get("post") or "")
+        done = saved.get("versions") if isinstance(saved.get("versions"), dict) else {}
+        project, stage, files = item["project"], item["stage"], item["files"]
+        digest = hashlib.sha256(repr(sorted(files.items())).encode()).hexdigest()
+        last = done.get(stage) or {"version": 0}
+        if post and last.get("digest") == digest:
+            return
+        version = last["version"] + 1
+        text = f"**{item['category']}**: {_literal(item['title'])}, version {version}"
+        if version > 1:
+            text += f", replaces version {version - 1}"
+        if not item["passed"]:
+            text += "\nNot passed: this version goes back for a fix."
+        if item["secret"]:
+            text += (f"\nThe files are held back, because they seem to hold "
+                     f"{item['secret']}. They are in the run folder.")
+            files = {}
+        large = [n for n, data in files.items() if len(data) > FILE_LIMIT]
+        if large:
+            text += ("\nToo large for Discord, only in the run folder: "
+                     + _literal(", ".join(large)))
         base = {"username": HARNESS_NAME, "allowed_mentions": {"parse": []},
                 "flags": SUPPRESS_EMBEDS | SUPPRESS_NOTIFICATIONS}
         try:
-            for category, files in entry["work"].items():
-                digest = hashlib.sha256(repr(sorted(files.items())).encode()
-                                        ).hexdigest()
-                if post and sent.get(category) == digest:
-                    continue
+            opened = not post
+            if opened:
+                about = "" if find_secret(item["about"]) else item["about"]
+                made = hook.post({
+                    **base, "thread_name": project[:100],
+                    "content": _split(_literal(about) or "Artifacts",
+                                      MESSAGE_LIMIT)[0]})
+                post = str(made.get("channel_id") or "")
                 if not post:
-                    made = hook.post({**base, "thread_name": project[:100],
-                                      "content": _split(_literal(entry["about"]),
-                                                        MESSAGE_LIMIT)[0]})
-                    post, sent = str(made.get("channel_id") or ""), {}
-                    if not post:
-                        raise _Refused("no post was made")
-                    self._save(self._archive_path, {"post": post, "sent": sent})
-                word = " (new version)" if category in sent else ""
-                small = {n: d for n, d in files.items() if len(d) <= FILE_LIMIT}
-                note = "".join(f"\n-# {_literal(n)} is too large for Discord; it "
-                               "is in the run folder."
-                               for n in files if n not in small)
-                names = list(small)
-                for i in range(0, max(1, len(names)), FILES_PER_MESSAGE):
-                    hook.post({**base, "content":
-                               f"**{category}**{word}{note if i == 0 else ''}"},
-                              {n: small[n] for n in names[i:i + FILES_PER_MESSAGE]},
-                              thread_id=post)
-                sent[category] = digest
-                self._save(self._archive_path, {"post": post, "sent": sent})
+                    raise _Refused("no post was made")
+                self._keep_archive(post, done)
+            hook.post({**base, "content": text},
+                      {n: d for n, d in files.items() if n not in large},
+                      thread_id=post)
         except _Refused as e:
             if e.code == UNKNOWN_CHANNEL and saved.get("post"):
-                self._save(self._archive_path, {})  # deleted: open a new post
-                self._archive(entry)
+                # Deleted by the owner: go on in a new post.
+                self._keep_archive("", done)
+                self._archive(item)
                 return
             hint = FORUM_HINTS.get(e.code) or POST_HINTS.get(e.code) or str(e)
-            self._say(f"the archive of {project} is not complete: {hint}. "
-                      "Everything is still in the run folder.")
+            self._say(f"{item['title']} could not be archived: {hint}. It is "
+                      "still in the run folder.")
+            if e.status in (401, 404) or e.code in FORUM_HINTS:
+                self._forums.pop(ARCHIVE)
             return
-        self._post({**base, "content": f"-# The artifacts of {_literal(project)} "
-                                       f"are in the archive: <#{post}>"})
+        done[stage] = {"digest": digest, "version": version}
+        self._keep_archive(post, done)
+        if opened:
+            self._post({**base, "content": f"-# The artifacts of "
+                        f"{_literal(project)} are archived here: <#{post}>"})
+
+    def _keep_archive(self, post: str, versions: dict[str, Any]) -> None:
+        self._archived = {"post": post, "versions": versions}
+        self._save(self._archive_path, self._archived)
 
     def _drop_forum(self, name: str) -> None:
         if self._forums.pop(name, None):

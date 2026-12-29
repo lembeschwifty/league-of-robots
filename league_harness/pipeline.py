@@ -26,6 +26,7 @@ from typing import Any, Callable
 
 from .adapters import AdapterError, build_adapter
 from . import archive
+from .archive import label as _label
 from .agents import (ROLES, prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
 from .chat import (ARCHIVE, DEFAULT_FORUMS, DEFAULT_REPLIES, GENERAL, MAX_REPLIES,
@@ -171,19 +172,6 @@ LITE_PIPELINE = [
 ]
 
 PROFILES = {"full": DEFAULT_PIPELINE, "lite": LITE_PIPELINE}
-
-
-# How the team chat names the built-in steps; other steps go by their name.
-STEP_LABELS = {
-    "architect": "the design", "prototype": "the prototype",
-    "implementer": "the build", "test": "the tests",
-    "review": "the code review", "security": "the security review",
-    "qa": "the quality check", "uat": "the user test",
-    "release-prep": "the release plan", "debrief": "the debrief",
-    "high-council": "the closing brief",
-    "interface-signoff": "the interfaces",
-    "prototype-review": "the prototype", "final-gate": "the release",
-}
 
 
 def resolve_stages(mission: dict[str, Any]) -> list[dict[str, Any]]:
@@ -380,15 +368,12 @@ def _validate_parallel_groups(stages: list[dict[str, Any]]) -> None:
                 "deterministic target.")
 
 
-def _label(stage: str) -> str:
-    return STEP_LABELS.get(stage, stage)
-
-
 class Pipeline:
     def __init__(self, mission: dict[str, Any], run_dir: str,
                  human_gate_handler: Callable[[str, str], bool],
                  resume: bool = False,
-                 chat_listener: Callable[[dict[str, Any]], None] | None = None):
+                 chat_listener: Callable[[dict[str, Any]], None] | None = None,
+                 archiver: Callable[[dict[str, Any]], None] | None = None):
         self.mission = mission
         self.stages = resolve_stages(mission)
         # Validation runs here too (not only in load_mission) so a pipeline
@@ -416,6 +401,7 @@ class Pipeline:
         self._runs: dict[str, int] = {}      # times each stage ran
         self._failures: dict[str, int] = {}  # times each gate failed
         self._resumed: set[str] = set()
+        self.archiver = archiver  # receives each step's work after its gate
         self.chat: TeamChat | None = None
         self._chat_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
         if mission.get("chat"):
@@ -473,11 +459,15 @@ class Pipeline:
             self._tell("complete", "Mission complete.")
         return result
 
-    def artifacts(self) -> dict[str, dict[str, bytes]]:
-        """The mission's work, sorted by category, for the archive."""
-        return archive.collect(
-            self.outputs, {s["name"] for s in self.stages if s["role"] == "owner"},
-            self.state.run_dir)
+    def _archive(self, group: list[dict[str, Any]], passed: bool) -> None:
+        """Hand the work of a finished step to the archive (ADR-021)."""
+        if not self.archiver:
+            return
+        for s in group:
+            out = self.outputs.get(s["name"]) or {}
+            if s["role"] != "owner" and not out.get("adapter_error"):
+                self.archiver(archive.item(self.mission, s["name"],
+                                           _label(s["name"]), out, passed))
 
     def _run(self) -> dict[str, Any]:
         # Capability negotiation (ADR-012): the negotiated record is the
@@ -510,6 +500,7 @@ class Pipeline:
                 i += len(group)
                 continue
             result = self._run_group(group, feedback if i == target else None)
+            self._archive(group, result["status"] == "passed")
             if result["status"] == "blocked":
                 self.state.finalize(f"blocked:{result['stage']}")
                 return result
@@ -524,6 +515,8 @@ class Pipeline:
                 target = i = self._group_start(index[result["bounce_to"]])
                 continue
             i += len(group)
+        if self.archiver:
+            self.archiver(archive.logs(self.mission, self.state.run_dir))
         self.state.finalize("complete")
         return {"status": "complete", "stage": None, "output": None}
 
