@@ -1,0 +1,15 @@
+{
+  "name": "design-panel-demo",
+  "description": "Build a small command line tool that reads a CSV file of spending and prints a total per category.",
+  "goal": "A person who has never used a command line can get their totals in one step.",
+  "interfaces": ["cli"],
+  "profile": "lite",
+  "design_panel": {
+    "reviewers": [
+      {"adapter": "openai", "model": "gpt-6.2-sol"},
+      {"adapter": "mistral", "model": "mistral-large-4-0"},
+      {"adapter": "deepseek", "model": "deepseek-v4-pro"},
+      {"adapter": "google", "model": "gemini-4-hydrogen"}
+    ]
+  }
+}

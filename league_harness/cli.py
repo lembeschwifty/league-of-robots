@@ -33,14 +33,14 @@ def _prompt_sign_off() -> str:
         return ""
 
 
-def _model_line(adapter, mission: dict) -> str:
+def _model_line(adapter, model: str | None, who: str = "model") -> str:
     """Say up front who answers for the robots, and whether that is billed."""
     if adapter.name == "mock":
-        return "model: mock (offline demo, no real work)"
-    cfg = adapter.port.resolve_config(mission.get("model"))
+        return f"{who}: mock (offline demo, no real work)"
+    cfg = adapter.port.resolve_config(model)
     billing = ("runs on this computer" if cfg["is_local"]
                else "billed by your provider")
-    return f"model: {cfg['model'] or 'default'} via {adapter.name} ({billing})"
+    return f"{who}: {cfg['model'] or 'default'} via {adapter.name} ({billing})"
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -68,7 +68,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     except AdapterError as e:
         print(f"adapter error: {e}", file=sys.stderr)
         return 2
-    print(_model_line(pipeline.adapter, mission))
+    print(_model_line(pipeline.adapter, mission.get("model")))
+    for r in pipeline.reviewers:
+        print(_model_line(r["adapter"], r["model"], "design reviewer"))
+    for n, b in enumerate(pipeline.backups, 1):
+        who = f"backup {n} if credit runs out"
+        print(_model_line(b["adapter"], b["model"], who) if b["adapter"]
+              else f"{who}: {b['label']}, not set up ({b['missing']})")
 
     try:
         result = pipeline.run()

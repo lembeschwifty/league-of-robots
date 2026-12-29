@@ -14,6 +14,18 @@ Dates are YYYY-MM-DD.
 ## [Unreleased]
 
 ### Added
+- **Models from other providers can review the design** (ADR-020). List them
+  under `"design_panel"` in a mission. The robot writes a draft, each reviewer
+  reads it independently, and the robot answers every finding and delivers the
+  final version. The reviewers' notes on the harness itself are collected in
+  `harness-notes.md`. Off by default. Example:
+  `examples/missions/design-panel-mission.json`.
+- **Backup models** (ADR-021): when an account runs out of credit, Mistral
+  takes over the step, then DeepSeek if Mistral fails. This covers the robots'
+  own work and the design reviewers. The next sign-off says who did what and
+  why. `"backups"` in a mission changes the list.
+- Two adapters, now 18: `openai` (api.openai.com) and `openrouter` (one key for
+  models of many providers).
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
   harness runs the builder's and Tinny Tim's unittest files after the test
   step. The real result decides the gate, and every later robot and the
@@ -30,6 +42,20 @@ Dates are YYYY-MM-DD.
   computer. Every run starts by naming the model it uses.
 
 ### Fixed
+- The DeepSeek adapter's default is no longer a retired model name. It is now
+  `deepseek-v4-pro`, and streamed replies report their token counts.
+- The Gemini adapter's default model is now `gemini-4-hydrogen`; Google no longer
+  offers the old default to new users. Thinking tokens, which Google bills, are
+  now counted.
+- A model may now think for 10 minutes before it answers (it was 4). After that
+  the step fails instead of asking, and possibly paying, again.
+- The next robots no longer see `tests_passed` from steps that run no tests.
+- When a service keeps failing, the error now says what it answered. An empty
+  balance at OpenAI stops at once instead of being retried.
+- The Gemini key is sent in a header, no longer in the web address, where it
+  could end up in logs.
+- A reply that is valid JSON but not an object, or a connection that breaks
+  mid-reply, no longer crashes the run.
 - The Claude adapter works with current Claude models: it no longer sends a
   temperature, which they reject, and its default is no longer a retired model.
   Replies can be 64,000 tokens long (was 8,192). A reply that is cut off or

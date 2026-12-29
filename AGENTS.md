@@ -111,8 +111,8 @@ deferred items.
 ### 1.5 Harness-level universal config (pointers)
 
 Design record: `docs/architecture.md` ADRs. Current values: adapter
-registry (16 ModelPort adapters: mock, mistral, mistral-agents,
-anthropic, google, huggingface, ollama, openai-compat, openclaw, vllm,
+registry (18 ModelPort adapters: mock, mistral, mistral-agents, openai,
+openrouter, anthropic, google, huggingface, ollama, openai-compat, openclaw, vllm,
 llamacpp, lmstudio, qwen, deepseek, glm, kimi), mission
 profiles (full / lite), context budget (default 4000 chars),
 capability negotiation + explicit degraded modes, final-gate role = the

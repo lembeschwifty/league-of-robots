@@ -17,6 +17,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 
+from league_harness.model_ports import OutOfCredit
 from league_harness.adapters import (AdapterError, StageAdapter,
                                      build_adapter)
 from league_harness.model_ports import (ADAPTER_REGISTRY, MockPort,
@@ -83,7 +84,9 @@ class EnvFixture(unittest.TestCase):
             "QWEN_API_KEY", "QWEN_BASE_URL", "QWEN_MODEL",
             "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL",
             "GLM_API_KEY", "GLM_BASE_URL", "GLM_MODEL",
-            "KIMI_API_KEY", "KIMI_BASE_URL", "KIMI_MODEL"]
+            "KIMI_API_KEY", "KIMI_BASE_URL", "KIMI_MODEL",
+            "OPENAI_API_URL", "OPENAI_GPT_MODEL",
+            "OPENROUTER_API_KEY", "OPENROUTER_BASE_URL", "OPENROUTER_MODEL"]
 
     def setUp(self):
         self.saved = {v: os.environ.pop(v, None) for v in self.VARS}
@@ -108,11 +111,12 @@ def ok_json(summary="ok", verdict="GO"):
 
 
 class TestRegistry(EnvFixture):
-    def test_registry_has_the_sixteen_named_adapters(self):
+    def test_registry_has_the_named_adapters(self):
         self.assertEqual(sorted(ADAPTER_REGISTRY), sorted(
             ["mock", "mistral", "mistral-agents", "anthropic", "google",
              "huggingface", "ollama", "openai-compat", "openclaw", "vllm",
-             "llamacpp", "lmstudio", "qwen", "deepseek", "glm", "kimi"]))
+             "llamacpp", "lmstudio", "qwen", "deepseek", "glm", "kimi",
+             "openai", "openrouter"]))
 
     def test_open_source_local_designations(self):
         self.assertEqual(OPEN_SOURCE_LOCAL_ADAPTERS, (
@@ -121,7 +125,7 @@ class TestRegistry(EnvFixture):
 
     def test_list_adapters_dump_is_complete(self):
         rows = list_adapters()
-        self.assertEqual(len(rows), 16)
+        self.assertEqual(len(rows), 18)
         for row in rows:
             self.assertIn(row["adapter"], ADAPTER_REGISTRY)
             self.assertTrue(row["notes"])
@@ -174,10 +178,13 @@ class TestRegistry(EnvFixture):
         os.environ["DEEPSEEK_API_KEY"] = "k"
         os.environ["GLM_API_KEY"] = "k"
         os.environ["KIMI_API_KEY"] = "k"
+        os.environ["OPENAI_API_KEY"] = "k"
+        os.environ["OPENROUTER_API_KEY"] = "k"
+        os.environ["OPENROUTER_MODEL"] = "a/b"
         for name in ("mistral", "mistral-agents", "anthropic", "google",
                      "huggingface", "ollama", "openai-compat", "openclaw",
                      "vllm", "llamacpp", "lmstudio", "qwen", "deepseek",
-                     "glm", "kimi"):
+                     "glm", "kimi", "openai", "openrouter"):
             # Building an adapter never dials the network (openclaw resolves
             # to its localhost default and constructs); only a run does.
             adapter = build_adapter({"adapter": name})
@@ -240,6 +247,59 @@ class TestOpenAICompatWire(EnvFixture):
         finally:
             stub.close()
 
+    def call_failing(self, status, body, retries):
+        stub = StubServer()
+        self.addCleanup(stub.close)
+        RecordingHandler.responses = [{"status": status, "body": body}] * retries
+        os.environ["OPENAI_BASE_URL"] = stub.url
+        port = build_port("openai-compat")
+        port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=retries)
+        with mock.patch("league_harness.model_ports.time.sleep"), \
+                self.assertRaises(AdapterError) as caught:
+            port.complete("sys", "user", "m")
+        self.error = caught.exception
+        return str(self.error), len(RecordingHandler.requests)
+
+    def test_giving_up_says_what_the_service_answered(self):
+        for stream in ("0", "1"):
+            os.environ["LEAGUE_STREAM"] = stream
+            message, calls = self.call_failing(503, {"error": "overloaded"}, 2)
+            self.assertIn("503", message)
+            self.assertIn("overloaded", message)
+            self.assertEqual(calls, 2)
+
+    def test_a_model_that_never_answers_is_not_paid_twice(self):
+        for stream in ("0", "1"):
+            os.environ["LEAGUE_STREAM"] = stream
+            os.environ["OPENAI_API_KEY"] = "k"
+            port = build_port("openai")
+            port.pacer = type(port.pacer)(min_interval_seconds=0, max_retries=3)
+            with mock.patch("urllib.request.urlopen",
+                            side_effect=TimeoutError("timed out")) as call, \
+                    self.assertRaises(AdapterError):
+                port.complete("sys", "user", "m")
+            self.assertEqual(call.call_count, 1)
+
+    def test_an_empty_balance_is_not_retried(self):
+        message, calls = self.call_failing(
+            429, {"error": {"code": "insufficient_quota",
+                            "message": "You have no credits"}}, 3)
+        self.assertIn("no credits", message)
+        self.assertEqual(calls, 1)
+
+    def test_an_account_that_cannot_pay_is_told_apart(self):
+        for status, text, unpaid in (
+                (402, "Insufficient Balance", True),
+                (400, "Your credit balance is too low", True),
+                (429, "You exceeded your current quota", True),
+                (429, "Too many requests", False),
+                (503, "overloaded", False)):
+            for stream in ("0", "1"):
+                with self.subTest(status=status, text=text, stream=stream):
+                    os.environ["LEAGUE_STREAM"] = stream
+                    self.call_failing(status, {"error": text}, 2)
+                    self.assertEqual(isinstance(self.error, OutOfCredit), unpaid)
+
     def test_content_parts_are_normalized(self):
         stub = StubServer()
         try:
@@ -271,6 +331,37 @@ class TestOpenAICompatWire(EnvFixture):
             self.assertEqual(stub.last["path"], "/chat/completions")
         finally:
             stub.close()
+
+
+class TestOpenAIWire(EnvFixture):
+    """api.openai.com, next to a separate openai-compat endpoint (ADR-020)."""
+
+    def test_it_ignores_the_settings_of_the_generic_adapter(self):
+        os.environ.update({"OPENAI_API_KEY": "k", "OPENAI_MODEL": "local-model",
+                           "OPENAI_BASE_URL": "http://localhost:8000/v1"})
+        cfg = build_port("openai").resolve_config()
+        self.assertEqual(cfg["base_url"], "https://api.openai.com/v1")
+        self.assertEqual(cfg["model"], ADAPTER_REGISTRY["openai"]["default_model"])
+
+    def test_no_temperature_and_streams_ask_for_token_counts(self):
+        os.environ.update({"OPENAI_API_KEY": "k", "LEAGUE_STREAM": "1"})
+        port = build_port("openai")
+        with mock.patch.object(port.pacer, "post_stream",
+                               return_value=(ok_json(), {})) as post:
+            port.complete("sys", "user")
+        body = post.call_args.args[1]
+        self.assertNotIn("temperature", body)
+        self.assertEqual(body["stream_options"], {"include_usage": True})
+
+    def test_other_services_keep_their_request(self):
+        os.environ.update({"MISTRAL_API_KEY": "k", "LEAGUE_STREAM": "1"})
+        port = build_port("mistral")
+        with mock.patch.object(port.pacer, "post_stream",
+                               return_value=(ok_json(), {})) as post:
+            port.complete("sys", "user")
+        body = post.call_args.args[1]
+        self.assertEqual(body["temperature"], 0.2)
+        self.assertNotIn("stream_options", body)
 
 
 class TestAnthropicWire(EnvFixture):
@@ -395,7 +486,8 @@ class TestGoogleWire(EnvFixture):
             RecordingHandler.responses = [{"status": 200, "body": {
                 "candidates": [{"content": {"parts": [{"text": ok_json()}]}}],
                 "usageMetadata": {"promptTokenCount": 9,
-                                  "candidatesTokenCount": 4}}}]
+                                  "candidatesTokenCount": 4,
+                                  "thoughtsTokenCount": 6}}}]
             os.environ["GOOGLE_BASE_URL"] = stub.url
             os.environ["GEMINI_API_KEY"] = "gk-test"
             port = build_port("google")
@@ -403,10 +495,11 @@ class TestGoogleWire(EnvFixture):
             text, usage = port.complete("sys", "user", "gemini-x")
             self.assertTrue(stub.last["path"].startswith(
                 "/models/gemini-x:generateContent"))
-            self.assertIn("key=gk-test", stub.last["path"])
+            self.assertNotIn("gk-test", stub.last["path"])
+            self.assertEqual(stub.last["headers"]["x-goog-api-key"], "gk-test")
             self.assertEqual(stub.last["body"]["systemInstruction"]
                              ["parts"][0]["text"], "sys")
-            self.assertEqual(usage, {"input_tokens": 9, "output_tokens": 4,
+            self.assertEqual(usage, {"input_tokens": 9, "output_tokens": 10,
                                      "model": "gemini-x"})
             self.assertEqual(json.loads(text)["passed"], True)
         finally:
@@ -551,6 +644,10 @@ class TestStageAdapter(EnvFixture):
         out = StageAdapter._parse("blah blah not json", "ux", "ui")
         self.assertIn("parse_error", out)
         self.assertIn("not valid JSON", out["findings"][0])
+
+    def test_parse_json_that_is_not_an_object_falls_back(self):
+        out = StageAdapter._parse('["a finding"]', "reviewer", "s")
+        self.assertIn("parse_error", out)
 
     def test_mock_port_end_to_end_meters_zero(self):
         adapter = StageAdapter(MockPort("mock"))
