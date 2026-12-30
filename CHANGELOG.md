@@ -14,7 +14,7 @@ Dates are YYYY-MM-DD.
 ## [Unreleased]
 
 ### Added
-- **Team chat** (ADR-021): with `--chat` or `"chat": true`, the robots ask and
+- **Team chat** (ADR-022): with `--chat` or `"chat": true`, the robots ask and
   answer each other between steps, and later steps read what was said. Watch it
   live in Discord by setting `LEAGUE_DISCORD_WEBHOOK`; each robot posts under
   its own name and picture. Off by default, because answers are extra model
@@ -29,12 +29,12 @@ Dates are YYYY-MM-DD.
   in a topic, and a model checks each message first: what belongs elsewhere is
   held back, and what has no category goes to the main channel. At the end of a
   run the harness waits until Discord has taken the last messages.
-- **Archive of each project's artifacts** (ADR-021): with
+- **Archive of each project's artifacts** (ADR-022): with
   `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS` set, the work of each step goes to
   its own Discord forum, one post per project, with its category and version
   and the files attached. Files that seem to hold a secret are held back. The
   new `archive` command does the same for a mission that already ran.
-- **The robots' own Discord bots** (ADR-022): the new `bots` command keeps one
+- **The robots' own Discord bots** (ADR-023): the new `bots` command keeps one
   bot per robot online, shown as idle, without model calls. Each introduces
   itself in the attendance channel, pins that and acknowledges the owner's forum
   posts. The owner can veto by replying, and a hosted copy can take over when

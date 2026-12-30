@@ -197,7 +197,7 @@
 <tr><td><code>adapter</code></td><td><code>anthropic</code></td><td>Claude, needs <code>ANTHROPIC_API_KEY</code>; <code>LEAGUE_ADAPTER</code> changes the default, <code>mock</code> is the offline demo (see <a href="#adapters">adapters</a>)</td></tr>
 <tr><td><code>profile</code></td><td><code>full</code></td><td><code>lite</code> for small missions (11 stages)</td></tr>
 <tr><td><code>run_tests</code></td><td><code>false</code></td><td><code>true</code> runs the robots' unittest files for real, in a sealed sandbox (needs SandCastle on Linux, or Docker or Podman; Python, standard library only)</td></tr>
-<tr><td><code>chat</code></td><td><code>false</code></td><td><code>true</code> (or <code>--chat</code>) lets the robots ask and answer each other between steps; set <code>LEAGUE_DISCORD_WEBHOOK</code> to watch in Discord (ADR-021)</td></tr>
+<tr><td><code>chat</code></td><td><code>false</code></td><td><code>true</code> (or <code>--chat</code>) lets the robots ask and answer each other between steps; set <code>LEAGUE_DISCORD_WEBHOOK</code> to watch in Discord (ADR-022)</td></tr>
 <tr><td><code>chat_replies</code></td><td><code>3</code></td><td>The most answers after one step, 0 to 10; each is an extra model call</td></tr>
 <tr><td><code>chat_model</code></td><td>the mission's model</td><td>A different model for the chat answers</td></tr>
 <tr><td><code>chat_forums</code></td><td>none</td><td>Forum channels by name, each with a <code>purpose</code> and, if you like, the <code>text</code> and <code>link</code> of your <code>post</code> there; webhooks in <code>LEAGUE_DISCORD_FORUM_WEBHOOK_&lt;NAME&gt;</code></td></tr>
@@ -1116,8 +1116,8 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td>ADR-017</td><td>The High Council closes every completed mission with model and package recommendations for the next one</td></tr>
 <tr><td>ADR-018</td><td>The harness can run the robots' tests for real, in a sealed sandbox, and that result decides the test gate</td></tr>
 <tr><td>ADR-019</td><td>Claude answers for the robots when a mission names no adapter; without a key the run stops instead of faking it</td></tr>
-<tr><td>ADR-021</td><td>Robots ask and answer each other between steps; the owner can watch in Discord; chat never decides a gate</td></tr>
-<tr><td>ADR-022</td><td>One Discord bot per robot, with an owner veto; a hosted copy can take over, and only one copy is active</td></tr>
+<tr><td>ADR-022</td><td>Robots ask and answer each other between steps; the owner can watch in Discord; chat never decides a gate</td></tr>
+<tr><td>ADR-023</td><td>One Discord bot per robot, with an owner veto; a hosted copy can take over, and only one copy is active</td></tr>
 </table>
 <p>Full context, options and consequences in <a href="https://github.com/lembeschwifty/league-of-robots/blob/main/docs/architecture.md">docs/architecture.md</a>.</p>
 </div></details>
@@ -1137,8 +1137,8 @@ python -m league_harness.cli export-prompts --skills-dir &lt;skills&gt; --out pr
 <tr><td><code>test_check_shipping_rules.py</code></td><td>10</td><td>the shipping-rules CI check: throwaway git repositories run the script exactly as CI does, covering the changelog rule, the de-personalization pattern from runtime configuration, and the first-push skip</td></tr>
 <tr><td><code>test_handoffs.py</code></td><td>33</td><td>handoffs and prompts (ADR-016): roles see the full design and build, fixes are re-checked, full prompt packs load</td></tr>
 <tr><td><code>test_real_test_runs.py</code></td><td>25</td><td>real test runs (ADR-018): the real result decides the gate and reaches every later role; the sandbox is sealed</td></tr>
-<tr><td><code>test_team_chat.py</code></td><td>74</td><td>team chat (ADR-021): questions get answers within the limit, chat cannot sign off or stop a mission, and Discord posts arrive in order under each robot's name</td></tr>
-<tr><td><code>test_bots.py</code></td><td>33</td><td>Discord bots (ADR-022): attendance check, owner veto, never two active copies, setup check</td></tr>
+<tr><td><code>test_team_chat.py</code></td><td>74</td><td>team chat (ADR-022): questions get answers within the limit, chat cannot sign off or stop a mission, and Discord posts arrive in order under each robot's name</td></tr>
+<tr><td><code>test_bots.py</code></td><td>33</td><td>Discord bots (ADR-023): attendance check, owner veto, never two active copies, setup check</td></tr>
 <tr><td><code>test_capabilities.py</code></td><td>12</td><td>capability negotiation (ADR-012): the negotiated record, the <code>LEAGUE_CONTEXT_CHARS</code> budget override and minimum, the JSON bounce-back retry before a <code>degraded</code> mark, and explicit context degradation</td></tr>
 <tr><td><code>test_prompt_export.py</code></td><td>19</td><td>the prompt export (ADR-013): the transform and provenance header, diff gating (check-only exits 1 on drift, <code>--write</code> touches only changed packs and removes stale ones), runtime-only de-personalization with a visible SKIP, and the CLI subcommand</td></tr>
 <tr><td><code>test_customization.py</code></td><td>17</td><td>mission-level customization (ADR-014): custom roles and extra orders validate and apply; the owner role is protected; bad keys, empty prompts and empty orders are rejected; an end-to-end run with a custom role and extra orders reaches the adapter with the base orders still embedded</td></tr>

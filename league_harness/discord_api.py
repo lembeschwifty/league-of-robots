@@ -1,5 +1,5 @@
 """The two ways a Discord bot talks to Discord, with the standard library only
-(ADR-022): `Api` for requests, `Gateway` for the connection that makes a bot
+(ADR-023): `Api` for requests, `Gateway` for the connection that makes a bot
 show as online and brings in messages.
 
 A bot token works like a password. It is never part of an error or a printout.

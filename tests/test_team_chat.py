@@ -1,4 +1,4 @@
-"""Team chat tests (ADR-021): robots ask and answer between steps, the
+"""Team chat tests (ADR-022): robots ask and answer between steps, the
 conversation reaches later steps, chat never decides a gate, and Discord
 trouble never touches the mission. Discord is a local stub server here.
 

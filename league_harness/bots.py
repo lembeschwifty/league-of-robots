@@ -1,4 +1,4 @@
-"""The League's own Discord bots, one per robot (ADR-022).
+"""The League's own Discord bots, one per robot (ADR-023).
 
 One program holds all bots online, shown as idle. It makes no model calls. Each
 bot introduces itself in the attendance channel from its own account and pins

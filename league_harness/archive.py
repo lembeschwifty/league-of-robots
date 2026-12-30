@@ -1,4 +1,4 @@
-"""What each step of a mission makes, sorted for the archive (ADR-021).
+"""What each step of a mission makes, sorted for the archive (ADR-022).
 
 The harness sorts by the step that made the work, so nothing is left to a
 model's judgment. This module only prepares; `discord.py` posts the result.

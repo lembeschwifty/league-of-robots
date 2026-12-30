@@ -1,4 +1,4 @@
-"""The League's own Discord bots (ADR-022): arriving, the owner's veto, and one
+"""The League's own Discord bots (ADR-023): arriving, the owner's veto, and one
 active copy at a time. Discord is a local stand-in here, for requests and for
 the gateway.
 

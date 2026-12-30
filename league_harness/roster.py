@@ -1,4 +1,4 @@
-"""The members of the League as they appear in Discord (ADR-022).
+"""The members of the League as they appear in Discord (ADR-023).
 
 `key` is the end of the variable that holds a robot's bot token, and `picture`
 names a file in docs/assets/robots.
