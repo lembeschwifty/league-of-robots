@@ -18,6 +18,7 @@ full, and a failed gate replays every step between the fix and the check.
 
 ADR-020 adds the design panel: models from other providers review a design
 before the robot that wrote it delivers the final version.
+ADR-022 adds the team chat: robots can ask each other between steps.
 """
 
 import json
@@ -27,8 +28,13 @@ from typing import Any, Callable
 
 from . import backups, design_panel
 from .adapters import AdapterError, build_adapter
-from .agents import (prompt_record, system_prompt, validate_customization,
+from . import archive
+from .archive import label as _label
+from .agents import (ROLES, prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
+from .chat import (ARCHIVE, DEFAULT_FORUMS, DEFAULT_REPLIES, GENERAL, MAX_REPLIES,
+                   OWNER_POST_LIMIT, PURPOSE_LIMIT, TeamChat)
+from .discord import post_id
 from .gates import evaluate_gate, GateError, validate_gates
 from .model_ports import OutOfCredit
 from .state import MissionState
@@ -223,6 +229,7 @@ def _validate_mission(mission: dict[str, Any]) -> None:
         raise ValueError("'goal' must be a non-empty string or omitted.")
     _validate_prompt_mode(mission)
     _validate_run_tests(mission)
+    _validate_chat(mission)
     # Mission-level customization (ADR-014): custom roles and extra
     # standing orders are validated up front, and every stage role must
     # be known before the run starts (fail fast instead of a mid-run KeyError).
@@ -254,6 +261,61 @@ def _validate_prompt_mode(mission: dict[str, Any]) -> None:
 def _validate_run_tests(mission: dict[str, Any]) -> None:
     if not isinstance(mission.get("run_tests", False), bool):
         raise ValueError("'run_tests' must be true or false.")
+
+
+def _validate_chat(mission: dict[str, Any]) -> None:
+    if not isinstance(mission.get("chat", False), bool):
+        raise ValueError("'chat' must be true or false.")
+    replies = mission.get("chat_replies", DEFAULT_REPLIES)
+    if (not isinstance(replies, int) or isinstance(replies, bool)
+            or not 0 <= replies <= MAX_REPLIES):
+        raise ValueError(
+            f"'chat_replies' must be a whole number from 0 to {MAX_REPLIES}: "
+            "the most answers robots may give each other after one step.")
+    if not isinstance(mission.get("chat_model", ""), str):
+        raise ValueError("'chat_model' must be the name of a model.")
+    _validate_forums(mission)
+
+
+def _validate_forums(mission: dict[str, Any]) -> None:
+    forums = mission.get("chat_forums", DEFAULT_FORUMS)
+    if not isinstance(forums, dict):
+        raise ValueError("'chat_forums' must map each forum's name to its "
+                         "\"purpose\" and, if you like, your \"post\" there.")
+    for name, forum in forums.items():
+        where = f"'chat_forums' entry '{name}'"
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", name) or name in (
+                GENERAL, ARCHIVE):
+            raise ValueError(f"{where}: a name is 1 to 32 lowercase letters, "
+                             "digits and hyphens, and not 'general' (the main "
+                             "channel) or 'artifacts' (the archive).")
+        if not isinstance(forum, dict) or set(forum) - {"purpose", "post"}:
+            raise ValueError(f"{where} must be an object with \"purpose\" and, "
+                             "if you like, \"post\".")
+        purpose = forum.get("purpose")
+        if (not isinstance(purpose, str) or not purpose.strip()
+                or len(purpose) > PURPOSE_LIMIT):
+            raise ValueError(f"{where} needs a \"purpose\" of at most "
+                             f"{PURPOSE_LIMIT} characters: what belongs there.")
+        post = forum.get("post")
+        if post is None:
+            continue
+        if (not isinstance(post, dict) or set(post) - {"text", "link"}
+                or not isinstance(post.get("text"), str)
+                or not 0 < len(post["text"].strip()) <= OWNER_POST_LIMIT):
+            raise ValueError(f"{where}: \"post\" must have the \"text\" of your "
+                             f"post, at most {OWNER_POST_LIMIT} characters, and, "
+                             "for Discord, its \"link\".")
+        if "link" in post and not post_id(post["link"]):
+            raise ValueError(f"{where}: the \"link\" is not a Discord post "
+                             "link. In Discord, right-click the post and choose "
+                             "Copy Link.")
+    if mission.get("chat_forum") is not None and (
+            not isinstance(mission["chat_forum"], str)
+            or mission["chat_forum"] not in forums):
+        raise ValueError("'chat_forum' must name one of the forums in "
+                         "'chat_forums'. Without it, all talk stays in the "
+                         "main channel.")
 
 
 def _validate_stage_roles(mission: dict[str, Any]) -> None:
@@ -315,7 +377,9 @@ def _validate_parallel_groups(stages: list[dict[str, Any]]) -> None:
 class Pipeline:
     def __init__(self, mission: dict[str, Any], run_dir: str,
                  human_gate_handler: Callable[[str, str], bool],
-                 resume: bool = False):
+                 resume: bool = False,
+                 chat_listener: Callable[[dict[str, Any]], None] | None = None,
+                 archiver: Callable[[dict[str, Any]], None] | None = None):
         self.mission = mission
         self.stages = resolve_stages(mission)
         # Validation runs here too (not only in load_mission) so a pipeline
@@ -330,6 +394,7 @@ class Pipeline:
         panel = mission.get("design_panel")
         design_panel.validate(panel, self.stages)
         backups.validate(mission)
+        _validate_chat(mission)
         self.adapter = build_adapter(mission)
         # Who takes over when an account runs out of credit (ADR-021).
         self.backups = backups.build(mission, self.adapter.name)
@@ -352,6 +417,14 @@ class Pipeline:
         self._runs: dict[str, int] = {}      # times each stage ran
         self._failures: dict[str, int] = {}  # times each gate failed
         self._resumed: set[str] = set()
+        self.archiver = archiver  # receives each step's work after its gate
+        self.chat: TeamChat | None = None
+        self._chat_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
+        if mission.get("chat"):
+            self.chat = TeamChat(run_dir, self._chat_members(), chat_listener,
+                                 resume,
+                                 mission.get("chat_forums", DEFAULT_FORUMS),
+                                 mission.get("chat_forum") or "", self._chat_ask)
         if resume:
             self._seed_from_previous_run()
 
@@ -396,6 +469,29 @@ class Pipeline:
 
     def run(self) -> dict[str, Any]:
         """Run the mission to completion, a blocking sign-off, or a bounce limit."""
+        try:
+            result = self._run()
+        except BaseException:
+            self._tell("stopped", "The mission stopped before it was finished.")
+            raise
+        if result["status"] == "blocked":
+            self._tell("blocked", f"Mission paused at {_label(result['stage'])}: "
+                                  f"{result['reason'][:600]}", result["stage"])
+        else:
+            self._tell("complete", "Mission complete.")
+        return result
+
+    def _archive(self, group: list[dict[str, Any]], passed: bool) -> None:
+        """Hand the work of a finished step to the archive (ADR-022)."""
+        if not self.archiver:
+            return
+        for s in group:
+            out = self.outputs.get(s["name"]) or {}
+            if s["role"] != "owner" and not out.get("adapter_error"):
+                self.archiver(archive.item(self.mission, s["name"],
+                                           _label(s["name"]), out, passed))
+
+    def _run(self) -> dict[str, Any]:
         # Capability negotiation (ADR-012): the negotiated record is the
         # first entry in the paper trail so a run's degraded stages can be
         # explained by what the backend actually declared. Resume ignores
@@ -407,6 +503,10 @@ class Pipeline:
         if caps:
             self.state.record_stage({"stage": "capabilities", "role": "orchestrator",
                                      "attempt": 0, "capabilities": caps})
+        if self.chat:
+            word = "Mission resumed" if self.chat.resumed else "New mission"
+            self._tell("resume" if self.chat.resumed else "start",
+                       f"{word}: {self.mission['name']}")
         index = {s["name"]: n for n, s in enumerate(self.stages)}
         i = 0
         target = replay_until = -1
@@ -422,6 +522,7 @@ class Pipeline:
                 i += len(group)
                 continue
             result = self._run_group(group, feedback if i == target else None)
+            self._archive(group, result["status"] == "passed")
             if result["status"] == "blocked":
                 self.state.finalize(f"blocked:{result['stage']}")
                 return result
@@ -429,10 +530,15 @@ class Pipeline:
                 # Go back to the fix, then forward again through every step
                 # in between, so nothing is judged on outdated work.
                 feedback = result["feedback"]
+                self._tell("sent-back", f"Not passed yet: {_label(result['stage'])}. "
+                                        f"Back to {_label(result['bounce_to'])} "
+                                        "for a fix.", result["stage"])
                 replay_until = max(replay_until, i)
                 target = i = self._group_start(index[result["bounce_to"]])
                 continue
             i += len(group)
+        if self.archiver:
+            self.archiver(archive.logs(self.mission, self.state.run_dir))
         self.state.finalize("complete")
         return {"status": "complete", "stage": None, "output": None}
 
@@ -470,6 +576,10 @@ class Pipeline:
         "blocked". A gate may fail max_iterations times per run in total, so
         nested replays cannot multiply the number of model calls.
         """
+        for s in group:
+            if s["role"] != "owner":
+                self._tell("working", f"{self._member(s['role'])} is working on "
+                                      f"{_label(s['name'])}", s["name"])
         if len(group) == 1:
             outs = [self._run_stage(group[0], feedback)]
         else:
@@ -487,6 +597,7 @@ class Pipeline:
                 "output": out,
             })
             self._record_paper_trail(out)
+        self._discuss(group, outs)
 
         stage = group[0]
         gate = stage.get("gate") or {}
@@ -498,9 +609,12 @@ class Pipeline:
                 # see, not a generic question.
                 declared = ", ".join(self.mission.get("interfaces", [])) or "none"
                 question = question.replace("{interfaces}", declared)
+            self._tell("sign-off", "Waiting for your sign-off in the terminal. "
+                                   + question.split("] ", 1)[-1], stage["name"])
             if not self.human_gate(question, self._status_summary()):
                 return {"status": "blocked", "stage": stage["name"],
                         "reason": "human gate: sign-off not given"}
+            self._tell("signed-off", f"Signed off: {_label(stage['name'])}", stage["name"])
             return {"status": "passed", "stage": stage["name"], "output": outs[0]}
 
         failures = []
@@ -531,6 +645,118 @@ class Pipeline:
                             "stay within the interfaces and prototype the "
                             "mission owner approved; flag anything that would "
                             "need a new approval."}
+
+    def _member(self, role: str) -> str:
+        custom = (self.mission.get("roles") or {}).get(role, {})
+        return custom.get("name") or ROLES.get(role, {}).get("name") or role
+
+    def _chat_members(self) -> dict[str, str]:
+        """Who can be asked: the robots with a step in this mission."""
+        return {s["role"]: self._member(s["role"]) for s in self.stages
+                if s["role"] != "owner"}
+
+    def _tell(self, event: str, text: str, stage: str = "") -> None:
+        if self.chat:
+            self.chat.status(event, text, stage)
+
+    def _discuss(self, group: list[dict[str, Any]],
+                 outs: list[dict[str, Any]]) -> None:
+        """Post what the robots say about their work, then let teammates
+        answer (ADR-022). The verdicts are in by now and chat never changes
+        them; what was said reaches every later step."""
+        if not self.chat:
+            return
+        said = []
+        for s, out in zip(group, outs):
+            if s["role"] == "owner":
+                continue
+            if out.get("adapter_error"):
+                self._tell("trouble", f"{self._member(s['role'])} could not "
+                                      f"finish {_label(s['name'])}: the model did not "
+                                      "answer.", s["name"])
+                continue
+            messages = (self.chat.read_messages(out.get("messages") or [])
+                        or self.chat.read_messages(out.get("summary")))
+            model = (out.get("usage") or {}).get("model", "")
+            said += [self.chat.say(s["role"], m, s["name"], model)
+                     for m in messages]
+            if out.get("test_run"):
+                self._tell("test-run", f"Real test run: "
+                                       f"{out['test_run']['summary'][:600]}",
+                           s["name"])
+        if group[-1] is self.stages[-1]:
+            return  # nobody is left to use an answer
+        self.chat.discuss(said, self.mission.get("chat_replies", DEFAULT_REPLIES),
+                          self._chat_turn)
+
+    def _chat_turn(self, role: str, questions: list[dict[str, Any]]
+                   ) -> tuple[list[dict[str, str]], str]:
+        """Ask one robot to answer its teammates."""
+        stage = questions[-1]["stage"]
+        self._tell("replying", f"{self._member(role)} is replying", stage)
+        own = [n for n in self.outputs if self._stage_roles.get(n) == role]
+        outputs = {}
+        for name, out in self.outputs.items():
+            if self._stage_roles.get(name) == "owner":
+                continue
+            if name in own[-1:]:
+                outputs[name] = self._for_context(
+                    out, tested=role == "tester")
+            elif name in {q["stage"] for q in questions}:
+                outputs[name] = {
+                    k: v for k, v in self._for_context(
+                        out, tested=self._stage_roles.get(name) == "tester").items()
+                    if k != "deliverable"}
+            else:
+                outputs[name] = {"summary": str(out.get("summary", ""))[:500],
+                                 "verdict": out.get("verdict", "")}
+        # A small context window loses the end of its own work, visibly, and
+        # keeps the question.
+        room = (getattr(self.adapter, "capabilities", None) or {}).get(
+            "context_chars", CONTEXT_DELIVERABLE_CLAMP) // 2
+        for out in outputs.values():
+            text = out.get("deliverable") or ""
+            if len(text) > room:
+                out["deliverable"] = (text[:room] + f"\n[...{len(text) - room} "
+                                      "more characters not shown...]")
+        work = json.dumps(outputs, separators=(",", ":"), ensure_ascii=False)
+        context = (f"Mission: {self.mission['name']}\n"
+                   f"Mission brief: {self.mission['description']}\n\n"
+                   "The work so far (your own latest step in full, the others "
+                   f"in short):\n{work}")
+        try:
+            content, usage = self._chat_call(
+                role, system_prompt(role, *self._prompt_args()),
+                self.chat.turn_prompt(role, questions, context),
+                f"chat after {stage}")
+        except AdapterError:
+            # A missing answer is not worth a mission: the question stays in
+            # the transcript for the next steps.
+            self._tell("trouble", f"{self._member(role)} could not reply: the "
+                                  "model did not answer.", stage)
+            return [], ""
+        return self.chat.read_turn(content), str(usage.get("model") or "")
+
+    def _chat_ask(self, system: str, prompt: str) -> str:
+        """The check of one message before it enters a forum. "" when the
+        model does not answer, which keeps the message out."""
+        try:
+            return self._chat_call("supervisor", system, prompt, "forum check")[0]
+        except AdapterError:
+            return ""
+
+    def _chat_call(self, role: str, system: str, prompt: str,
+                   record: str) -> tuple[str, dict[str, Any]]:
+        content, usage = self.adapter.chat(
+            role, system, prompt,
+            self.mission.get("chat_model") or self.mission.get("model"))
+        self._chat_usage["calls"] += 1
+        for key in ("input_tokens", "output_tokens"):
+            self._chat_usage[key] += int(usage.get(key) or 0)
+        # Metered like a step, under a name that no mission step can have.
+        self.state.record_stage({"stage": record, "role": role, "attempt": 1,
+                                 "output": {"usage": usage}})
+        return content, usage
 
     def _prompt_args(self) -> tuple[Any, Any, str]:
         return (self.mission.get("roles"), self.mission.get("extra_orders"),
@@ -565,6 +791,10 @@ class Pipeline:
                 lines.append("What the design reviewers said about our way of "
                              "working (weigh it, they saw one step only):")
                 lines += [f"- {n}" for n in notes]
+            if self._chat_usage["calls"]:
+                lines.append(f"- team chat, {self._chat_usage['calls']} replies and checks: "
+                             f"{self._chat_usage['input_tokens']}/"
+                             f"{self._chat_usage['output_tokens']}")
         real = self._last_test_run()
         if real and stage["role"] not in ("implementer", "tester"):
             lines.append(f"Real test run, done by the harness: {real['summary']}")
@@ -574,6 +804,8 @@ class Pipeline:
             step += f"\n\n{FILE_FORMAT}"
         elif self.test_runner and stage["role"] == "tester":
             step += f"\n\n{FILE_FORMAT} {TESTER_NOTE}"
+        if self.chat and stage["role"] != "owner":
+            step += f"\n\n{self.chat.step_note(stage['role'])}"
         return "\n".join(lines) + f"\n\nYour step: {step}"
 
     def _run_stage(self, stage: dict[str, Any], feedback: str | None) -> dict[str, Any]:
@@ -814,7 +1046,7 @@ class Pipeline:
         return cls._clamp_output(
             {k: v for k, v in out.items()
              if k not in ("decisions", "challenges", "usage", "design_review",
-                          "stand_in")})
+                          "stand_in", "messages")})
 
     @staticmethod
     def _clamp_output(out: dict[str, Any]) -> dict[str, Any]:

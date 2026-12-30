@@ -26,6 +26,36 @@ Dates are YYYY-MM-DD.
   why. `"backups"` in a mission changes the list.
 - Two adapters, now 18: `openai` (api.openai.com) and `openrouter` (one key for
   models of many providers).
+- **Team chat** (ADR-022): with `--chat` or `"chat": true`, the robots ask and
+  answer each other between steps, and later steps read what was said. Watch it
+  live in Discord by setting `LEAGUE_DISCORD_WEBHOOK`; each robot posts under
+  its own name and picture. Off by default, because answers are extra model
+  calls (at most 3 per step, see `chat_replies` and `chat_model`). Chat never
+  changes a verdict or gives a sign-off.
+  Robots can also open a topic for a subject that needs a longer talk, at most
+  5 per mission, using an open one first. `chat_forums` gives each Discord
+  forum one purpose, and `chat_forum` names the one a mission's topics go to.
+  Every mission knows the forums `research` and `projects` unless it names its
+  own.
+  Every robot has to acknowledge the purpose of each forum before it can write
+  in a topic, and a model checks each message first: what belongs elsewhere is
+  held back, and what has no category goes to the main channel. At the end of a
+  run the harness waits until Discord has taken the last messages.
+- **Archive of each project's artifacts** (ADR-022): with
+  `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS` set, the work of each step goes to
+  its own Discord forum, one post per project, with its category and version
+  and the files attached. Files that seem to hold a secret are held back. The
+  new `archive` command does the same for a mission that already ran.
+- **The robots' own Discord bots** (ADR-023): the new `bots` command keeps one
+  bot per robot online, shown as idle, without model calls. Each introduces
+  itself in the attendance channel, pins that and acknowledges the owner's forum
+  posts. The owner can veto by replying, and a hosted copy can take over when
+  the owner's computer goes silent; only one copy is ever active. `--check`
+  lists what the setup still needs. Tested against stand-ins, not yet against
+  the real Discord. A `Dockerfile` runs the bots on a hosted service from
+  variables alone, and the program waits while the setup is unfinished.
+- With `LEAGUE_DISCORD_OWNER_ID` set, the harness mentions the mission owner in
+  Discord when a mission waits for a sign-off or is stuck.
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
   harness runs the builder's and Tinny Tim's unittest files after the test
   step. The real result decides the gate, and every later robot and the

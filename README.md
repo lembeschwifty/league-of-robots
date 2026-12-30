@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 262-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 329-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -127,6 +127,81 @@ Try it without keys:
 python -m league_harness.cli run examples/missions/design-panel-mission.json --adapter mock --auto-approve
 ```
 
+**Watch the robots talk.** With `--chat`, the robots ask and answer each other between steps, and what they say reaches every later step. To watch it live in Discord:
+
+1. In your Discord server, open the channel's settings (Edit Channel), then Integrations > Webhooks > New Webhook, and copy its address. Use a private channel if the mission is private: the robots' messages go to Discord.
+2. In the terminal where you run missions, type this, paste the address, and press Enter. Nothing shows while you paste. The address works like a password, so keep it out of chats and files.
+
+```bash
+read -rs LEAGUE_DISCORD_WEBHOOK && export LEAGUE_DISCORD_WEBHOOK
+```
+
+3. Try it with the free demo, then add `--chat` to a real mission:
+
+```bash
+python -m league_harness.cli run examples/missions/example-mission.json --adapter mock --chat
+```
+
+Each robot posts under its own name. You watch in Discord and still sign off in the terminal; nothing written in Discord reaches the robots. Without the address, the chat is only saved as `chat.jsonl` in the run folder. Each answer is an extra model call, at most 3 per step (`"chat_replies"` in the mission file, 0 to 10). `"chat_model"` lets a cheaper model write the answers, and `"chat": true` turns chat on for that mission.
+
+**Give topics their own place (optional).** When one subject needs a longer talk, a robot can open a topic for it, at most 5 per mission, using an open one first. The main channel is for general talk. Forum channels (Discord asks you to enable Community on the server first) each have one purpose, which you write in the mission file, together with the one forum its topics belong in:
+
+```json
+"chat_forums": {
+  "research": {
+    "purpose": "Findings from the daily research, and nothing else.",
+    "post": {"text": "the text of your post in that forum", "link": "right-click the post in Discord, Copy Link"}
+  },
+  "design": {"purpose": "How the tools look and feel."}
+},
+"chat_forum": "research"
+```
+
+Without `chat_forums`, a mission knows two forums, `research` and `projects`. Make one webhook in each forum, and set its address as `LEAGUE_DISCORD_FORUM_WEBHOOK_` plus the forum's name, here `LEAGUE_DISCORD_FORUM_WEBHOOK_RESEARCH` and `LEAGUE_DISCORD_FORUM_WEBHOOK_DESIGN`. Leave "require tags" off in the forum.
+
+Subjects do not cross between forums:
+
+- A robot cannot write in a topic before it has said, for every forum, what belongs there. With a `post`, it says so under your post.
+- The mission decides the forum, never the robot, and two webhooks in one channel are refused.
+- A model checks each message before it enters a forum, which is one extra call. What belongs in another forum is held back; what has no category, or is unclear, goes to the main channel. The check is a judgment and can be wrong.
+
+**Archive what each project makes (optional).** Make a forum channel for it with its own webhook, and set the address as `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS`. In a mission with chat on, the harness then posts each step's work there as soon as the step is done: one post per project, one message per version, labelled Design, Prototype, Code, Tests, Reviews, Release or Debrief, with the files attached. A version that did not pass says so, and the next one says what it replaces. Files that seem to hold a password or key are held back; the check knows the common kinds and your own variables, not every secret. Robots cannot post in this forum, and archiving needs no model call. For a mission that already ran:
+
+```bash
+python -m league_harness.cli archive mission.json --run runs/my-mission
+```
+
+**Be mentioned when you are needed (optional).** Set `LEAGUE_DISCORD_OWNER_ID` to your Discord user ID, and the harness mentions you once when a mission waits for your sign-off or is stuck. You still sign off in the terminal.
+
+**Give each robot its own Discord account (optional).** One program keeps the robots' own bots in your server, shown as idle, and makes no model calls. Each bot introduces itself in the attendance channel, pins that, and acknowledges your post in every forum. Reply to any message with "veto" and your reason, and Bender records and pins it; "lift veto" takes it back. Only your account number counts. Missions do not read these vetoes yet.
+
+```bash
+python -m league_harness.cli bots --channels channels.json --tokens bot-tokens.txt --check
+python -m league_harness.cli bots --channels channels.json --tokens bot-tokens.txt
+```
+
+`--check` posts nothing and lists what is still missing, with an invite link for each bot. The tokens file has one `LEAGUE_DISCORD_BOT_<NAME>=token` line per robot; treat it like a password file. `league_harness/roster.py` has the names. The channels file looks like this:
+
+```json
+{
+  "server": "server id",
+  "owner_username": "your Discord username",
+  "attendance": "attendance",
+  "channels": {
+    "attendance": {"channel": "channel id"},
+    "research": {"purpose": "what belongs there", "owner_post": "link to your post in that forum"}
+  }
+}
+```
+
+The start command also waits until nothing is missing, so you can finish the setup while it runs.
+
+A hosted service can run the bots instead of your computer: the `Dockerfile` needs no files, only variables. Put the text of the channels file in `LEAGUE_DISCORD_CHANNELS`, your account number in `LEAGUE_DISCORD_OWNER_ID` (the log tells you the number) and one token per robot. Run both, and the hosted copy stands by. It takes over about three minutes after your computer goes silent and hands back when it returns.
+
+The mission chat cannot delete or rename anything. A webhook cannot read what you write in Discord, so when you edit your post, or reply to a robot there, change the text in the mission file too.
+
+Discord limits how fast messages may arrive, so at the end of a run the harness can take a minute or more to post the last ones.
+
 **The team:**
 
 | Role | Member | Their job |
@@ -220,7 +295,7 @@ The full technical deep dive lives on the GitHub Pages site: **<https://lembesch
 
 ## Repository map
 
-- `docs/architecture.md` - component layout and the fourteen ADRs
+- `docs/architecture.md` - component layout and the ADRs
 - `docs/readme-standard.md` - the README standard every League-built project drafts its README with
 - `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
 - `docs/index.html` - the GitHub Pages deep dive: pipeline, adapters, prompt packs, cost controls, ADRs, tests, and the demo runs
