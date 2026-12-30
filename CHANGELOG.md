@@ -14,6 +14,12 @@ Dates are YYYY-MM-DD.
 ## [Unreleased]
 
 ### Added
+- **Research stages** (ADR-024): give a stage `research_sources`, and its robot
+  proposes a question, answers it from those excerpts and asks a peer when a
+  quote does not match. Research without exact quotes stops the mission. The
+  daily watch instructions in `AGENTS.md` follow the same steps.
+- `LEAGUE_MAX_TOKENS` caps the length of one reply on the OpenAI-compatible
+  adapters, for local models without a limit of their own.
 - **Models from other providers can review the design** (ADR-020). List them
   under `"design_panel"` in a mission. The robot writes a draft, each reviewer
   reads it independently, and the robot answers every finding and delivers the
@@ -72,6 +78,8 @@ Dates are YYYY-MM-DD.
   computer. Every run starts by naming the model it uses.
 
 ### Fixed
+- `--resume` no longer counts a failed call or unresolved research as finished
+  when the stage has no gate.
 - The DeepSeek adapter's default is no longer a retired model name. It is now
   `deepseek-v4-pro`, and streamed replies report their token counts.
 - The Gemini adapter's default model is now `gemini-4-hydrogen`; Google no longer

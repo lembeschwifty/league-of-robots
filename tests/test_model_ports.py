@@ -364,6 +364,23 @@ class TestOpenAIWire(EnvFixture):
         self.assertNotIn("stream_options", body)
 
 
+    def test_reply_length_can_be_capped(self):
+        os.environ.update({"MISTRAL_API_KEY": "k", "OPENAI_API_KEY": "k",
+                           "LEAGUE_STREAM": "1"})
+        for name, limit, field in (("mistral", "500", "max_tokens"),
+                                   ("openai", "500", "max_completion_tokens"),
+                                   ("mistral", "lots", None)):
+            port = build_port(name)
+            with self.subTest(name=name, limit=limit), \
+                    mock.patch.dict(os.environ, {"LEAGUE_MAX_TOKENS": limit}), \
+                    mock.patch.object(port.pacer, "post_stream",
+                                      return_value=(ok_json(), {})) as post:
+                port.complete("sys", "user")
+                body = post.call_args.args[1]
+                sent = {k: v for k, v in body.items() if k.startswith("max_")}
+                self.assertEqual(sent, {field: 500} if field else {})
+
+
 class TestAnthropicWire(EnvFixture):
     def test_messages_endpoint_headers_and_usage(self):
         stub = StubServer()

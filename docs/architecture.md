@@ -7,6 +7,7 @@ league_harness/
   agents.py    – role registry; every role's system prompt with standing orders embedded
   design_panel.py – reviews of a design by models from other providers (ADR-020)
   backups.py   – who takes over when an account runs out of credit (ADR-021)
+  research.py  – research stages: propose, answer, consult a peer, check the quotes (ADR-024)
   test_runner.py – real test runs in a sealed sandbox (ADR-018)
   model_ports.py – transport seam (ADR-010/ADR-015): the 16-adapter registry, per-family ports, pacing, backoff, streaming, usage metering
   adapters.py  – the shared StageAdapter: stage prompt, output contract, lenient JSON parsing over any registered port (incl. MockAdapter and MistralAdapter)
@@ -201,3 +202,24 @@ league_harness/
 - **Decision**: `bots.py` runs all bots in one process on the standard library. Each copy keeps one pinned status message in the attendance channel and renews it every 30 seconds. A copy first writes that it wants the turn and only then reads the other's message, so two copies cannot both miss each other. The hosted copy always gives way to a living local copy, and the local copy waits until the hosted one has let go. A copy without a confirmed renewal goes quiet after 90 seconds; the other takes over after 180. Ages come from Discord's clock, not from the computers'. There is no state file: introductions, acknowledgements and vetoes are read back from Discord, so a takeover loses none. Only Bender's bot reads message text and only the owner's account number can veto. A veto stands at once, also without a reason, and the bot then asks for one.
 - **Consequences**: nothing to install, and when a copy cannot reach Discord it can neither renew its turn nor post. A post already under way when a copy loses its turn can still arrive. After a sudden loss of the local copy the bots are away for about three minutes. The connection starts anew instead of resuming, and Bender then reads what was missed. Vetoes are recorded, but the pipeline does not read them yet, and bots do not answer questions because no model is connected. A veto older than the last 100 messages of a channel is not picked up if no copy was running since. The program was tested against stand-ins, not against the real Discord.
 - **Hosting (2026-12-29)**: the owner found running a window on their own computer clunky. The bots can run on a hosted service alone, or beside a local copy. `Dockerfile` takes everything from variables, and the program lists what the setup still needs in the log and keeps checking instead of stopping. A host starts a new version before it ends the old one, so two copies of the same kind also take turns: the one that wrote its status last keeps the turn, and a stopping program says so at once. If two of the same kind start in the same second, both can be active for up to 30 seconds.
+
+### ADR-024: Evidence checks for research agents
+
+Adapt the proposer and solver pattern from https://github.com/facebookresearch/drzero
+at inference time. No training, HRPO, upstream dependencies or network
+retriever. Daily watches search using their existing tools per AGENTS.md.
+For a mission, add the following stage to the stages array before delivery.
+
+    {"name":"watch","role":"reviewer","task":"How many cases were reported?",
+     "research_sources":{"report-p2":"The trial reported 42 cases."}}
+
+Supply authorized excerpts keyed by unique IDs without the separator
+" | ". These go to the configured model. Use a dedicated research stage.
+Two adapter calls propose and solve. A failed verdict or unmatched quote
+adds one reviewer consultation (QA for a reviewer) and one owner recheck
+on the same model. Normal adapter JSON retries still apply. Inspect
+research_trace in stages.json. Unresolved work blocks even without a gate.
+Exact substring checks cannot establish truth, entailment or independence.
+Review the evidence before approval. Mock responses lack citations.
+A failed call moves to the backup models first (ADR-021). Resuming a run
+repeats unresolved research and failed calls instead of counting them as done.

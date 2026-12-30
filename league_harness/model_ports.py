@@ -713,6 +713,12 @@ class OpenAICompatPort(ModelPort):
         temperature = self.spec.get("temperature", 0.2)
         if temperature is not None:
             body["temperature"] = temperature
+        # A cap for backends that have none of their own, so one step cannot
+        # run for many minutes.
+        limit = os.environ.get("LEAGUE_MAX_TOKENS", "").strip()
+        if limit.isdigit() and int(limit):
+            body["max_completion_tokens" if self.name == "openai"
+                 else "max_tokens"] = int(limit)
         if cfg["model"] is None:
             del body["model"]  # OpenClaw gateway: routing, not model ids
         headers = {"Content-Type": "application/json"}

@@ -130,6 +130,19 @@ watch file. No evidence, no entry. Research agents never edit League
 skills and never push to GitHub; adoption goes through the League tuning
 backlog and the owner's sign-off gates.
 
+**Dr. Zero research protocol (all watches)**. Propose one answerable
+question from a recent source and one question that tests a necessary
+link or competing explanation. Search independently for the answer.
+Record dated URLs, exact supporting passages and what each establishes.
+Explain the conclusion in plain language and distinguish inference from
+observation. If a link fails, narrow the question and search again.
+When evidence conflicts or the conclusion still makes no sense, ask a
+different specialist for one independent check. Share the question,
+citations and specific gap, never secrets. Verify their answer against
+the originals. If help is unavailable or the gap remains, flag it to
+Bender as unresolved, with the evidence needed next. Never log a guess
+or count peer agreement as evidence. Carry the gap into the next watch.
+
 **Data-first week**: until a member's findings log holds at least 7 dated
 entries, that member's agent logs findings without recommending
 upgrades.

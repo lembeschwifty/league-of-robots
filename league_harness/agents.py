@@ -248,7 +248,11 @@ def system_prompt(role: str, custom_roles: dict | None = None,
             f"Unknown League role: {role!r}. Valid roles: "
             f"{sorted(known_roles(custom_roles))}")
     prompt, _ = prompt_source(role, custom_roles, mode)
-    orders = BASE_STANDING_ORDERS
+    orders = BASE_STANDING_ORDERS + (
+        "\nFor research, propose a testable question, independently verify each "
+        "link against cited evidence and test a competing explanation. If "
+        "inconclusive, ask a peer for a specific missing check where available. "
+        "Report unresolved gaps honestly. Never invent searches or peer replies.\n")
     if extra_orders:
         orders = (orders
                   + "\nMission-specific standing orders (added by this "

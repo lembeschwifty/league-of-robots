@@ -19,6 +19,8 @@ full, and a failed gate replays every step between the fix and the check.
 ADR-020 adds the design panel: models from other providers review a design
 before the robot that wrote it delivers the final version.
 ADR-022 adds the team chat: robots can ask each other between steps.
+
+ADR-024 adds research stages: conclusions need exact quotes from the sources.
 """
 
 import json
@@ -26,7 +28,7 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
-from . import backups, design_panel
+from . import backups, design_panel, research
 from .adapters import AdapterError, build_adapter
 from . import archive
 from .archive import label as _label
@@ -395,6 +397,9 @@ class Pipeline:
         design_panel.validate(panel, self.stages)
         backups.validate(mission)
         _validate_chat(mission)
+        for stage in self.stages:
+            if "research_sources" in stage:
+                research.validate_sources(stage["research_sources"])
         self.adapter = build_adapter(mission)
         # Who takes over when an account runs out of credit (ADR-021).
         self.backups = backups.build(mission, self.adapter.name)
@@ -428,6 +433,14 @@ class Pipeline:
         if resume:
             self._seed_from_previous_run()
 
+    @staticmethod
+    def _unfinished(stage: dict[str, Any], out: dict[str, Any]) -> bool:
+        """A failed call or unresolved research is never finished work, also
+        when the stage has no gate that would say so."""
+        return bool(out.get("adapter_error")) or (
+            "research_sources" in stage
+            and out.get("research_status") != "supported")
+
     def _seed_from_previous_run(self) -> None:
         """Resume support (ADR-008): reuse stages that already passed their
         gate in a prior run in the same run dir, so a blocked or interrupted
@@ -451,7 +464,8 @@ class Pipeline:
                 passed, _ = evaluate_gate(gate, entry["output"])
             except GateError:
                 passed = False
-            if not passed or entry["seq"] < last_seq:
+            if (not passed or entry["seq"] < last_seq
+                    or self._unfinished(stage, entry["output"])):
                 break
             last_seq = entry["seq"]
             self.outputs[stage["name"]] = entry["output"]
@@ -599,6 +613,11 @@ class Pipeline:
             self._record_paper_trail(out)
         self._discuss(group, outs)
 
+        for s, out in zip(group, outs):
+            if self._unfinished(s, out) and "research_sources" in s:
+                return {"status": "blocked", "stage": s["name"],
+                        "reason": "Research unresolved. Review the evidence "
+                                  "and the peer's feedback."}
         stage = group[0]
         gate = stage.get("gate") or {}
         if gate.get("type") == "human":
@@ -814,6 +833,8 @@ class Pipeline:
             task = f"{task}\n\nPRIOR FEEDBACK TO ADDRESS:\n{feedback}"
         context = {"mission": self.mission["name"],
                    "outputs": self._trimmed_context(stage)}
+        if "research_sources" in stage:
+            return self._research(stage, task, context)
         out = self._ask_robot(stage, task, context)
         if out.get("adapter_error"):
             return out
@@ -824,6 +845,17 @@ class Pipeline:
         if self.test_runner and stage["role"] == "tester":
             self._run_tests(out)
         return out
+
+    def _research(self, stage: dict[str, Any], task: str,
+                  context: dict[str, Any]) -> dict[str, Any]:
+        """Propose, answer and, if needed, consult a peer (ADR-024)."""
+        def call(role: str, instruction: str) -> dict[str, Any]:
+            out = self._ask_robot({**stage, "role": role},
+                                  f"{task}\n{instruction}", context)
+            if out.get("adapter_error"):
+                raise AdapterError(out["summary"])
+            return out
+        return research.investigate(stage, call)
 
     def _ask_robot(self, stage: dict[str, Any], task: str,
                    context: dict[str, Any]) -> dict[str, Any]:
