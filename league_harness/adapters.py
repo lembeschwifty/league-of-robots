@@ -23,9 +23,10 @@ import os
 import threading
 from typing import Any
 
+from .chat import demo_messages, demo_reply
 from .model_ports import (ADAPTER_REGISTRY, AdapterError, ModelPort,
-                          build_port, context_chars, extract_text,
-                          negotiate)
+                          build_port, context_chars, default_adapter,
+                          extract_text, negotiate)
 
 __all__ = ["AdapterError", "OUTPUT_CONTRACT", "OUTPUT_CONTRACT_VERDICT",
            "DEFAULT_MOCK_SUMMARY", "MockAdapter", "StageAdapter",
@@ -63,7 +64,8 @@ genuinely apply; omit them otherwise. Test authors also include
 "deliverable": string, the full test code. Be concise.
 """
 
-VERDICT_ROLES = frozenset({"reviewer", "security", "qa", "uat", "tester"})
+VERDICT_ROLES = frozenset({"reviewer", "security", "qa", "uat", "tester",
+                           "design-reviewer"})
 
 DEFAULT_MOCK_SUMMARY = {
     "architect": "Requirements clarified, design produced, acceptance criteria defined.",
@@ -89,6 +91,8 @@ class MockAdapter:
     gate the first N times it runs, then passes. Used to demonstrate and
     unit-test the bounce-back routing.
     """
+
+    name = "mock"
 
     def __init__(self, simulate_failures: list[dict[str, Any]] | None = None):
         self.simulate_failures = {f["stage"]: int(f.get("times", 1))
@@ -119,8 +123,14 @@ class MockAdapter:
             # uniform across dry runs and live runs (metering, ADR-008).
             "usage": {"input_tokens": 0, "output_tokens": 0,
                       "model": "mock"},
+            "messages": demo_messages(role, task),  # read only when chat is on
         }
         return output
+
+    def chat(self, role: str, system_prompt: str, prompt: str,
+             model: str | None = None) -> tuple[str, dict[str, Any]]:
+        return demo_reply(role, prompt), {"input_tokens": 0, "output_tokens": 0,
+                                  "model": "mock"}
 
 
 class StageAdapter:
@@ -223,6 +233,11 @@ class StageAdapter:
             output["json_bounced"] = True
         return output
 
+    def chat(self, role: str, system_prompt: str, prompt: str,
+             model: str | None = None) -> tuple[str, dict[str, Any]]:
+        """One turn in the team chat (ADR-022): the raw reply and its usage."""
+        return self.port.complete(system_prompt, prompt, model)
+
     def _fit_context(self, outputs: dict[str, Any],
                      user_msg_for: Any, budget: int
                      ) -> tuple[dict[str, Any], str, list[str]]:
@@ -298,7 +313,10 @@ class StageAdapter:
                 text = text[4:]
         try:
             output = json.loads(text)
-        except json.JSONDecodeError as e:
+            if not isinstance(output, dict):
+                raise ValueError("expected a JSON object, got a "
+                                 f"{type(output).__name__}")
+        except ValueError as e:
             # Lenient fallback: never crash the pipeline on a chatty model.
             output = {
                 "summary": content[:600],
@@ -344,10 +362,11 @@ class MistralAdapter(StageAdapter):
 def build_adapter(config: dict[str, Any]) -> Any:
     """Route a mission spec's "adapter" field to an adapter instance.
 
+    A mission that names none gets the default, Claude (ADR-019).
     Mock needs no key. Every live adapter validates its env-var config
     (fail fast with a clear message) through its port's registry entry.
     """
-    kind = config.get("adapter", "mock")
+    kind = config.get("adapter", default_adapter())
     if kind == "mock":
         adapter = MockAdapter(config.get("simulate_failures", []))
     elif kind not in ADAPTER_REGISTRY:

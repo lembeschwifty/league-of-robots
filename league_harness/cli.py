@@ -1,22 +1,25 @@
 """Command line interface for the League of Robots agent harness.
 
 Usage:
-    python -m league_harness.cli run mission.json [--adapter <name>] [--auto-approve] [--resume] [--out runs/]
+    python -m league_harness.cli run mission.json [--adapter <name>] [--auto-approve] [--resume] [--chat] [--out runs/]
     python -m league_harness.cli validate mission.json
+    python -m league_harness.cli archive mission.json --run runs/my-mission
+    python -m league_harness.cli bots --channels channels.json --tokens bot-tokens.txt [--check]
     python -m league_harness.cli export-prompts --skills-dir ../skills --out prompts [--write]
 """
 
 import argparse
 import json
+import signal
 import sys
 import tempfile
 from pathlib import Path
 
 from .adapters import AdapterError
 from .model_ports import ADAPTER_REGISTRY
-from .pipeline import Pipeline, load_mission
+from .pipeline import Pipeline, load_mission, resolve_stages
 from .test_runner import TestRunError
-from . import prompt_export
+from . import archive, bots, discord, prompt_export
 
 
 def _prompt_sign_off() -> str:
@@ -33,6 +36,16 @@ def _prompt_sign_off() -> str:
         return ""
 
 
+def _model_line(adapter, model: str | None, who: str = "model") -> str:
+    """Say up front who answers for the robots, and whether that is billed."""
+    if adapter.name == "mock":
+        return f"{who}: mock (offline demo, no real work)"
+    cfg = adapter.port.resolve_config(model)
+    billing = ("runs on this computer" if cfg["is_local"]
+               else "billed by your provider")
+    return f"{who}: {cfg['model'] or 'default'} via {adapter.name} ({billing})"
+
+
 def cmd_run(args: argparse.Namespace) -> int:
     try:
         mission = load_mission(args.mission)
@@ -41,6 +54,8 @@ def cmd_run(args: argparse.Namespace) -> int:
         # cleanly (found while making 'interfaces' a required field, ADR-009).
         print(f"invalid mission spec: {e}", file=sys.stderr)
         return 2
+    if args.chat:
+        mission["chat"] = True
     run_dir = str(Path(args.out) / mission["name"])
     Path(run_dir).mkdir(parents=True, exist_ok=True)
 
@@ -53,17 +68,41 @@ def cmd_run(args: argparse.Namespace) -> int:
         answer = _prompt_sign_off().strip()
         return answer.upper() == "APPROVE"
 
+    channel = None
+    if mission.get("chat"):
+        try:
+            channel = discord.from_environment(run_dir, mission)
+            if channel:
+                print(f"team chat: posting to Discord as {channel.check()!r}")
+            else:
+                print(f"team chat: saved in {run_dir}/chat.jsonl only. To watch "
+                      f"it in Discord, set {discord.WEBHOOK_ENV}.")
+        except discord.DiscordError as e:
+            print(f"team chat: {e}", file=sys.stderr)
+            return 2
     try:
-        pipeline = Pipeline(mission, run_dir, human_gate, resume=args.resume)
+        pipeline = Pipeline(mission, run_dir, human_gate, resume=args.resume,
+                            chat_listener=channel,
+                            archiver=channel and channel.archive)
     except AdapterError as e:
         print(f"adapter error: {e}", file=sys.stderr)
         return 2
+    print(_model_line(pipeline.adapter, mission.get("model")))
+    for r in pipeline.reviewers:
+        print(_model_line(r["adapter"], r["model"], "design reviewer"))
+    for n, b in enumerate(pipeline.backups, 1):
+        who = f"backup {n} if credit runs out"
+        print(_model_line(b["adapter"], b["model"], who) if b["adapter"]
+              else f"{who}: {b['label']}, not set up ({b['missing']})")
 
     try:
         result = pipeline.run()
     except TestRunError as e:
         print(f"test run error: {e}", file=sys.stderr)
         return 2
+    finally:
+        if channel:
+            channel.close()
     print(json.dumps({k: v for k, v in result.items() if k != "output"}, indent=2))
     cost = pipeline.state.cost_summary()
     print(f"cost: {cost['llm_calls']} LLM calls, "
@@ -80,6 +119,79 @@ def cmd_validate(args: argparse.Namespace) -> int:
         print(f"invalid mission spec: {e}", file=sys.stderr)
         return 2
     print(f"{args.mission}: valid mission spec")
+    return 0
+
+
+def cmd_archive(args: argparse.Namespace) -> int:
+    """Put a mission that already ran in the archive forum."""
+    try:
+        mission = load_mission(args.mission)
+        with open(Path(args.run) / "stages.json", encoding="utf-8") as f:
+            entries = json.load(f)["stages"]
+        channel = discord.from_environment(args.run, {"name": mission["name"]})
+        if not channel or not channel.has_archive:
+            raise ValueError(f"set {discord.WEBHOOK_ENV} and "
+                             f"{discord.forum_env(discord.ARCHIVE)} first")
+        channel.check()
+    except (OSError, ValueError, KeyError, discord.DiscordError) as e:
+        print(f"archive: {e}", file=sys.stderr)
+        return 2
+    items = archive.from_run(mission, resolve_stages(mission), entries, args.run)
+    for item in items:
+        channel.archive(item)
+    channel.close()
+    print(f"archive: {len(items)} pieces of work handled")
+    return 0
+
+
+def cmd_bots(args: argparse.Namespace) -> int:
+    """Check the bots' setup, or keep them online until stopped."""
+    try:
+        config = bots.load_channels(args.channels)
+        tokens = bots.load_tokens(args.tokens)
+        if args.check:
+            return _check_bots(args.channels, config, tokens)
+        # A host ends a program with SIGTERM; leave as properly as with Ctrl+C.
+        signal.signal(signal.SIGTERM, signal.default_int_handler)
+        print("bots: starting; Ctrl+C stops them", flush=True)
+        bots.Program(config, tokens, args.copy,
+                     lambda text: print(f"bots: {text}", flush=True)).run()
+    except (bots.BotsError, bots.ApiError) as e:
+        print(f"bots: {e}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("bots: stopped")
+    return 0
+
+
+def _check_bots(path: str | None, config: dict, tokens: dict[str, str]) -> int:
+    team = bots.Bots(config, tokens)
+    team.identify()
+    problems = team.check()
+    for problem in problems:
+        print(f"- {problem}")
+    if problems:
+        print(f"bots: {len(problems)} thing(s) left to do, then run this again")
+        return 1
+    if not config.get("owner_id"):
+        owner = team.find_owner()
+        if not owner:
+            print("bots: no forum post by the owner_username in the channels file "
+                  "was found", file=sys.stderr)
+            return 2
+        try:
+            answer = input(f"Is {owner['username']} (number {owner['id']}) your "
+                           "Discord account? Only it can veto. Type yes: ")
+        except EOFError:
+            answer = ""
+        if answer.strip().lower() not in ("y", "yes"):
+            print("bots: not confirmed, so nothing was saved")
+            return 1
+        if path:
+            bots.save_owner(path, owner["id"])
+        else:
+            print(f"bots: set {discord.OWNER_ENV} to {owner['id']}")
+    print(f"bots: everything is ready for {', '.join(m.name for m in team.members)}")
     return 0
 
 
@@ -118,18 +230,45 @@ def main(argv: list[str] | None = None) -> int:
     p_run = sub.add_parser("run", help="run a mission through the pipeline")
     p_run.add_argument("mission")
     p_run.add_argument("--adapter", choices=sorted(ADAPTER_REGISTRY), default=None,
-                       help="mock for offline dry runs; any named live backend (see README Adapters)")
+                       help="default: the mission's own adapter, else LEAGUE_ADAPTER, "
+                            "else anthropic (Claude). Use mock for offline dry runs")
     p_run.add_argument("--auto-approve", action="store_true",
                        help="skip interactive human gates (CI / testing only)")
     p_run.add_argument("--resume", action="store_true",
                        help="reuse stages that already passed in this run dir; "
                             "replay only from the first unfinished stage")
+    p_run.add_argument("--chat", action="store_true",
+                       help="let the robots talk to each other between steps "
+                            "(extra model calls); set LEAGUE_DISCORD_WEBHOOK to "
+                            "watch in Discord")
     p_run.add_argument("--out", default="runs")
     p_run.set_defaults(func=cmd_run)
 
     p_val = sub.add_parser("validate", help="validate a mission spec")
     p_val.add_argument("mission")
     p_val.set_defaults(func=cmd_validate)
+
+    p_arc = sub.add_parser(
+        "archive", help="put a mission that already ran in the Discord archive")
+    p_arc.add_argument("mission")
+    p_arc.add_argument("--run", required=True,
+                       help="the mission's run folder, with its stages.json")
+    p_arc.set_defaults(func=cmd_archive)
+
+    p_bots = sub.add_parser(
+        "bots", help="keep the robots' own Discord bots online (no model calls)")
+    p_bots.add_argument("--channels",
+                        help="JSON file with your server, channels and post links; "
+                             "default: its text in LEAGUE_DISCORD_CHANNELS")
+    p_bots.add_argument("--tokens",
+                        help="text file with LEAGUE_DISCORD_BOT_<NAME>=token lines; "
+                             "default: the environment")
+    p_bots.add_argument("--copy", choices=sorted(bots.COPIES), default="local",
+                        help="'hosted' stands by and takes over when the local "
+                             "copy goes silent")
+    p_bots.add_argument("--check", action="store_true",
+                        help="say what is missing in the setup; posts nothing")
+    p_bots.set_defaults(func=cmd_bots)
 
     p_exp = sub.add_parser(
         "export-prompts",

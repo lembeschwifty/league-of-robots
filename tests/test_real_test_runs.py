@@ -18,12 +18,15 @@ from league_harness.test_runner import (ContainerRunner, SandCastleRunner,
                                         TestRunError, find_runner, read_files)
 from tests.test_handoffs import RecordingAdapter, calls, order
 
+# Offline: missions here that name no adapter must not reach Claude.
+os.environ["LEAGUE_ADAPTER"] = "mock"
+
 BUILD = "## File: tool.py\n\n```python\ndef two():\n    return 2\n```\n"
 TESTS = ("Notes.\n\n### File: `test_tool.py`\n```python\nimport tool\n```\n")
 PASS = {"ran": True, "passed": True, "tests": 3, "output": "OK",
-        "summary": "3 tests ran and all passed."}
+        "summary": "3 tests ran. All passed."}
 FAIL = {"ran": True, "passed": False, "tests": 3, "output": "FAIL: test_two",
-        "summary": "3 tests ran and at least one failed."}
+        "summary": "3 tests ran. At least one failed."}
 BROKEN = {"ran": False, "passed": False, "tests": 0, "output": "",
           "summary": "The tests could not be run."}
 
@@ -95,7 +98,7 @@ class TestGate(unittest.TestCase):
     def test_later_robots_and_the_owner_see_the_real_result(self):
         _, p, asked = mission(PASS)
         for stage in ("review", "security", "qa", "uat", "release-prep", "debrief"):
-            self.assertIn("3 tests ran and all passed.", calls(p, stage)[0]["task"])
+            self.assertIn("3 tests ran. All passed.", calls(p, stage)[0]["task"])
         self.assertIn("Real test run: 3 tests ran", asked[-1])
 
     def test_work_without_files_fails_the_gate_with_the_format(self):
@@ -139,6 +142,25 @@ class TestResults(unittest.TestCase):
                 result = self.outcome(code, output)
                 self.assertEqual((result["ran"], result["passed"]), (ran, passed))
 
+    def test_skipped_tests_are_never_reported_as_passed(self):
+        def result(code, output):
+            runner = ContainerRunner()
+            with mock.patch.object(runner, "_start", return_value=(code, output)):
+                return runner.run({})
+        head = ("Ran on Linux with Python 3.13.1\n"
+                "test_pipe (test_x.T.test_pipe)\nA docstring. ... skipped 'no pipes'\n")
+        some = result(0, head + "Ran 3 tests in 0.1s\n\nOK (skipped=1)")
+        self.assertTrue(some["passed"])
+        self.assertEqual(some["summary"], (
+            "3 tests ran on Linux with Python 3.13.1, 1 of them skipped "
+            "(test_pipe: 'no pipes'). The others passed."))
+        every = result(0, head + "Ran 1 test in 0.1s\n\nOK (skipped=1)")
+        self.assertFalse(every["passed"])
+        self.assertIn("Nothing was tested.", every["summary"])
+        failed = result(1, "Ran 3 tests in 0.1s\n\nFAILED (failures=1, skipped=1)")
+        self.assertFalse(failed["passed"])
+        self.assertIn("1 of them skipped. At least one failed.", failed["summary"])
+
     def test_sandcastle_comes_first_where_it_can_run(self):
         def pick(system, home=None, on_path=()):
             env = {"SANDCASTLE_HOME": home} if home else {}
@@ -173,6 +195,10 @@ class SandboxChecks:
 
     def test_passing_and_failing_code(self):
         self.assertTrue(self.body("pass")["passed"])
+        skipped = self.body("self.skipTest('not here')")
+        self.assertFalse(skipped["passed"])
+        self.assertIn("with Python 3.", skipped["summary"])
+        self.assertIn("test_x: 'not here'", skipped["summary"])
         failed = self.body("self.assertEqual(1, 2)")
         self.assertEqual((failed["ran"], failed["passed"]), (True, False))
         self.assertIn("1 != 2", failed["output"])

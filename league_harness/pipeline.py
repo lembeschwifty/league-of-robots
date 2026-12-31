@@ -15,6 +15,12 @@ security) run concurrently with their gates merged.
 
 ADR-016 repairs the handoffs: each role receives the work it depends on in
 full, and a failed gate replays every step between the fix and the check.
+
+ADR-020 adds the design panel: models from other providers review a design
+before the robot that wrote it delivers the final version.
+ADR-022 adds the team chat: robots can ask each other between steps.
+
+ADR-024 adds research stages: conclusions need exact quotes from the sources.
 """
 
 import json
@@ -22,10 +28,17 @@ import re
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
+from . import backups, design_panel, research
 from .adapters import AdapterError, build_adapter
-from .agents import (prompt_record, system_prompt, validate_customization,
+from . import archive
+from .archive import label as _label
+from .agents import (ROLES, prompt_record, system_prompt, validate_customization,
                       PROMPT_MODES, VALID_ROLES, known_roles)
+from .chat import (ARCHIVE, DEFAULT_FORUMS, DEFAULT_REPLIES, GENERAL, MAX_REPLIES,
+                   OWNER_POST_LIMIT, PURPOSE_LIMIT, TeamChat)
+from .discord import post_id
 from .gates import evaluate_gate, GateError, validate_gates
+from .model_ports import OutOfCredit
 from .state import MissionState
 from .test_runner import (FILE_FORMAT, TESTER_NOTE, find_runner,
                           read_files)
@@ -35,10 +48,10 @@ DEFAULT_CONTEXT_BUDGET = 4000
 # Context curation clamps (ADR-011): the context the model receives is
 # bounded field-by-field, never by slicing serialized JSON mid-string.
 CONTEXT_STRING_CLAMP = 4000     # max chars for any single string field
-CONTEXT_LIST_ITEMS = 10         # max list items carried in context
+CONTEXT_LIST_ITEMS = 25         # max list items carried in context
 # The work product gets more room than other fields: up to three travel in
-# one prompt, which still fits the default negotiated budget (160000 chars).
-CONTEXT_DELIVERABLE_CLAMP = 40000
+# one prompt, which still fits the default negotiated budget (240000 chars).
+CONTEXT_DELIVERABLE_CLAMP = 60000
 
 # Handoffs (ADR-016): whose latest output a role must see in full, besides
 # the most recent stage and its own previous attempt. Roles not listed here
@@ -49,7 +62,8 @@ HANDOFFS = {
     "implementer": ("architect",),
     # QA checks the tests as well as the build, so it needs the test code.
     "qa": ("architect", "implementer", "tester"),
-    "devops": ("implementer",),
+    # Release planning must see which findings and conditions are still open.
+    "devops": ("implementer", "tester", "security", "qa"),
     "council": ("architect",),
     "supervisor": (),
     "owner": (),
@@ -217,6 +231,7 @@ def _validate_mission(mission: dict[str, Any]) -> None:
         raise ValueError("'goal' must be a non-empty string or omitted.")
     _validate_prompt_mode(mission)
     _validate_run_tests(mission)
+    _validate_chat(mission)
     # Mission-level customization (ADR-014): custom roles and extra
     # standing orders are validated up front, and every stage role must
     # be known before the run starts (fail fast instead of a mid-run KeyError).
@@ -234,6 +249,8 @@ def _validate_mission(mission: dict[str, Any]) -> None:
             raise ValueError(f"Every stage needs a name and a role; got: {s}")
     _validate_parallel_groups(stages)
     validate_gates(stages)
+    design_panel.validate(mission.get("design_panel"), stages)
+    backups.validate(mission)
 
 
 def _validate_prompt_mode(mission: dict[str, Any]) -> None:
@@ -246,6 +263,61 @@ def _validate_prompt_mode(mission: dict[str, Any]) -> None:
 def _validate_run_tests(mission: dict[str, Any]) -> None:
     if not isinstance(mission.get("run_tests", False), bool):
         raise ValueError("'run_tests' must be true or false.")
+
+
+def _validate_chat(mission: dict[str, Any]) -> None:
+    if not isinstance(mission.get("chat", False), bool):
+        raise ValueError("'chat' must be true or false.")
+    replies = mission.get("chat_replies", DEFAULT_REPLIES)
+    if (not isinstance(replies, int) or isinstance(replies, bool)
+            or not 0 <= replies <= MAX_REPLIES):
+        raise ValueError(
+            f"'chat_replies' must be a whole number from 0 to {MAX_REPLIES}: "
+            "the most answers robots may give each other after one step.")
+    if not isinstance(mission.get("chat_model", ""), str):
+        raise ValueError("'chat_model' must be the name of a model.")
+    _validate_forums(mission)
+
+
+def _validate_forums(mission: dict[str, Any]) -> None:
+    forums = mission.get("chat_forums", DEFAULT_FORUMS)
+    if not isinstance(forums, dict):
+        raise ValueError("'chat_forums' must map each forum's name to its "
+                         "\"purpose\" and, if you like, your \"post\" there.")
+    for name, forum in forums.items():
+        where = f"'chat_forums' entry '{name}'"
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,31}", name) or name in (
+                GENERAL, ARCHIVE):
+            raise ValueError(f"{where}: a name is 1 to 32 lowercase letters, "
+                             "digits and hyphens, and not 'general' (the main "
+                             "channel) or 'artifacts' (the archive).")
+        if not isinstance(forum, dict) or set(forum) - {"purpose", "post"}:
+            raise ValueError(f"{where} must be an object with \"purpose\" and, "
+                             "if you like, \"post\".")
+        purpose = forum.get("purpose")
+        if (not isinstance(purpose, str) or not purpose.strip()
+                or len(purpose) > PURPOSE_LIMIT):
+            raise ValueError(f"{where} needs a \"purpose\" of at most "
+                             f"{PURPOSE_LIMIT} characters: what belongs there.")
+        post = forum.get("post")
+        if post is None:
+            continue
+        if (not isinstance(post, dict) or set(post) - {"text", "link"}
+                or not isinstance(post.get("text"), str)
+                or not 0 < len(post["text"].strip()) <= OWNER_POST_LIMIT):
+            raise ValueError(f"{where}: \"post\" must have the \"text\" of your "
+                             f"post, at most {OWNER_POST_LIMIT} characters, and, "
+                             "for Discord, its \"link\".")
+        if "link" in post and not post_id(post["link"]):
+            raise ValueError(f"{where}: the \"link\" is not a Discord post "
+                             "link. In Discord, right-click the post and choose "
+                             "Copy Link.")
+    if mission.get("chat_forum") is not None and (
+            not isinstance(mission["chat_forum"], str)
+            or mission["chat_forum"] not in forums):
+        raise ValueError("'chat_forum' must name one of the forums in "
+                         "'chat_forums'. Without it, all talk stays in the "
+                         "main channel.")
 
 
 def _validate_stage_roles(mission: dict[str, Any]) -> None:
@@ -307,7 +379,9 @@ def _validate_parallel_groups(stages: list[dict[str, Any]]) -> None:
 class Pipeline:
     def __init__(self, mission: dict[str, Any], run_dir: str,
                  human_gate_handler: Callable[[str, str], bool],
-                 resume: bool = False):
+                 resume: bool = False,
+                 chat_listener: Callable[[dict[str, Any]], None] | None = None,
+                 archiver: Callable[[dict[str, Any]], None] | None = None):
         self.mission = mission
         self.stages = resolve_stages(mission)
         # Validation runs here too (not only in load_mission) so a pipeline
@@ -319,10 +393,24 @@ class Pipeline:
         _validate_stage_roles(mission)
         _validate_prompt_mode(mission)
         _validate_run_tests(mission)
+        panel = mission.get("design_panel")
+        design_panel.validate(panel, self.stages)
+        backups.validate(mission)
+        _validate_chat(mission)
+        for stage in self.stages:
+            if "research_sources" in stage:
+                research.validate_sources(stage["research_sources"])
         self.adapter = build_adapter(mission)
+        # Who takes over when an account runs out of credit (ADR-021).
+        self.backups = backups.build(mission, self.adapter.name)
+        # Design panel (ADR-020): models from other providers review a draft.
+        self.reviewers = (design_panel.build_reviewers(
+            panel, offline=self.adapter.name == "mock") if panel else [])
+        self._panel_stages = (design_panel.panel_stages(panel, self.stages)
+                              if panel else set())
         # Real test runs (ADR-018). A mock mission delivers no code to run.
         self.test_runner = None
-        if mission.get("run_tests") and mission.get("adapter", "mock") != "mock":
+        if mission.get("run_tests") and self.adapter.name != "mock":
             self.test_runner = find_runner()
         self.max_iterations = int(mission.get("max_iterations", 3))
         self.context_budget = int(mission.get("context_budget", DEFAULT_CONTEXT_BUDGET))
@@ -334,8 +422,24 @@ class Pipeline:
         self._runs: dict[str, int] = {}      # times each stage ran
         self._failures: dict[str, int] = {}  # times each gate failed
         self._resumed: set[str] = set()
+        self.archiver = archiver  # receives each step's work after its gate
+        self.chat: TeamChat | None = None
+        self._chat_usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0}
+        if mission.get("chat"):
+            self.chat = TeamChat(run_dir, self._chat_members(), chat_listener,
+                                 resume,
+                                 mission.get("chat_forums", DEFAULT_FORUMS),
+                                 mission.get("chat_forum") or "", self._chat_ask)
         if resume:
             self._seed_from_previous_run()
+
+    @staticmethod
+    def _unfinished(stage: dict[str, Any], out: dict[str, Any]) -> bool:
+        """A failed call or unresolved research is never finished work, also
+        when the stage has no gate that would say so."""
+        return bool(out.get("adapter_error")) or (
+            "research_sources" in stage
+            and out.get("research_status") != "supported")
 
     def _seed_from_previous_run(self) -> None:
         """Resume support (ADR-008): reuse stages that already passed their
@@ -360,7 +464,8 @@ class Pipeline:
                 passed, _ = evaluate_gate(gate, entry["output"])
             except GateError:
                 passed = False
-            if not passed or entry["seq"] < last_seq:
+            if (not passed or entry["seq"] < last_seq
+                    or self._unfinished(stage, entry["output"])):
                 break
             last_seq = entry["seq"]
             self.outputs[stage["name"]] = entry["output"]
@@ -369,9 +474,38 @@ class Pipeline:
                 "stage": stage["name"], "role": stage["role"],
                 "attempt": 0, "output": entry["output"], "resumed": True,
             })
+            # Its draft and reviews were paid for too, so they stay counted.
+            for name, steps in previous.items():
+                if name.startswith(f"{stage['name']}/"):
+                    self.state.record_stage({
+                        **{k: v for k, v in steps[-1].items() if k != "seq"},
+                        "attempt": 0, "resumed": True})
 
     def run(self) -> dict[str, Any]:
         """Run the mission to completion, a blocking sign-off, or a bounce limit."""
+        try:
+            result = self._run()
+        except BaseException:
+            self._tell("stopped", "The mission stopped before it was finished.")
+            raise
+        if result["status"] == "blocked":
+            self._tell("blocked", f"Mission paused at {_label(result['stage'])}: "
+                                  f"{result['reason'][:600]}", result["stage"])
+        else:
+            self._tell("complete", "Mission complete.")
+        return result
+
+    def _archive(self, group: list[dict[str, Any]], passed: bool) -> None:
+        """Hand the work of a finished step to the archive (ADR-022)."""
+        if not self.archiver:
+            return
+        for s in group:
+            out = self.outputs.get(s["name"]) or {}
+            if s["role"] != "owner" and not out.get("adapter_error"):
+                self.archiver(archive.item(self.mission, s["name"],
+                                           _label(s["name"]), out, passed))
+
+    def _run(self) -> dict[str, Any]:
         # Capability negotiation (ADR-012): the negotiated record is the
         # first entry in the paper trail so a run's degraded stages can be
         # explained by what the backend actually declared. Resume ignores
@@ -383,6 +517,10 @@ class Pipeline:
         if caps:
             self.state.record_stage({"stage": "capabilities", "role": "orchestrator",
                                      "attempt": 0, "capabilities": caps})
+        if self.chat:
+            word = "Mission resumed" if self.chat.resumed else "New mission"
+            self._tell("resume" if self.chat.resumed else "start",
+                       f"{word}: {self.mission['name']}")
         index = {s["name"]: n for n, s in enumerate(self.stages)}
         i = 0
         target = replay_until = -1
@@ -398,6 +536,7 @@ class Pipeline:
                 i += len(group)
                 continue
             result = self._run_group(group, feedback if i == target else None)
+            self._archive(group, result["status"] == "passed")
             if result["status"] == "blocked":
                 self.state.finalize(f"blocked:{result['stage']}")
                 return result
@@ -405,10 +544,15 @@ class Pipeline:
                 # Go back to the fix, then forward again through every step
                 # in between, so nothing is judged on outdated work.
                 feedback = result["feedback"]
+                self._tell("sent-back", f"Not passed yet: {_label(result['stage'])}. "
+                                        f"Back to {_label(result['bounce_to'])} "
+                                        "for a fix.", result["stage"])
                 replay_until = max(replay_until, i)
                 target = i = self._group_start(index[result["bounce_to"]])
                 continue
             i += len(group)
+        if self.archiver:
+            self.archiver(archive.logs(self.mission, self.state.run_dir))
         self.state.finalize("complete")
         return {"status": "complete", "stage": None, "output": None}
 
@@ -446,6 +590,10 @@ class Pipeline:
         "blocked". A gate may fail max_iterations times per run in total, so
         nested replays cannot multiply the number of model calls.
         """
+        for s in group:
+            if s["role"] != "owner":
+                self._tell("working", f"{self._member(s['role'])} is working on "
+                                      f"{_label(s['name'])}", s["name"])
         if len(group) == 1:
             outs = [self._run_stage(group[0], feedback)]
         else:
@@ -463,7 +611,13 @@ class Pipeline:
                 "output": out,
             })
             self._record_paper_trail(out)
+        self._discuss(group, outs)
 
+        for s, out in zip(group, outs):
+            if self._unfinished(s, out) and "research_sources" in s:
+                return {"status": "blocked", "stage": s["name"],
+                        "reason": "Research unresolved. Review the evidence "
+                                  "and the peer's feedback."}
         stage = group[0]
         gate = stage.get("gate") or {}
         if gate.get("type") == "human":
@@ -474,9 +628,12 @@ class Pipeline:
                 # see, not a generic question.
                 declared = ", ".join(self.mission.get("interfaces", [])) or "none"
                 question = question.replace("{interfaces}", declared)
+            self._tell("sign-off", "Waiting for your sign-off in the terminal. "
+                                   + question.split("] ", 1)[-1], stage["name"])
             if not self.human_gate(question, self._status_summary()):
                 return {"status": "blocked", "stage": stage["name"],
                         "reason": "human gate: sign-off not given"}
+            self._tell("signed-off", f"Signed off: {_label(stage['name'])}", stage["name"])
             return {"status": "passed", "stage": stage["name"], "output": outs[0]}
 
         failures = []
@@ -508,6 +665,118 @@ class Pipeline:
                             "mission owner approved; flag anything that would "
                             "need a new approval."}
 
+    def _member(self, role: str) -> str:
+        custom = (self.mission.get("roles") or {}).get(role, {})
+        return custom.get("name") or ROLES.get(role, {}).get("name") or role
+
+    def _chat_members(self) -> dict[str, str]:
+        """Who can be asked: the robots with a step in this mission."""
+        return {s["role"]: self._member(s["role"]) for s in self.stages
+                if s["role"] != "owner"}
+
+    def _tell(self, event: str, text: str, stage: str = "") -> None:
+        if self.chat:
+            self.chat.status(event, text, stage)
+
+    def _discuss(self, group: list[dict[str, Any]],
+                 outs: list[dict[str, Any]]) -> None:
+        """Post what the robots say about their work, then let teammates
+        answer (ADR-022). The verdicts are in by now and chat never changes
+        them; what was said reaches every later step."""
+        if not self.chat:
+            return
+        said = []
+        for s, out in zip(group, outs):
+            if s["role"] == "owner":
+                continue
+            if out.get("adapter_error"):
+                self._tell("trouble", f"{self._member(s['role'])} could not "
+                                      f"finish {_label(s['name'])}: the model did not "
+                                      "answer.", s["name"])
+                continue
+            messages = (self.chat.read_messages(out.get("messages") or [])
+                        or self.chat.read_messages(out.get("summary")))
+            model = (out.get("usage") or {}).get("model", "")
+            said += [self.chat.say(s["role"], m, s["name"], model)
+                     for m in messages]
+            if out.get("test_run"):
+                self._tell("test-run", f"Real test run: "
+                                       f"{out['test_run']['summary'][:600]}",
+                           s["name"])
+        if group[-1] is self.stages[-1]:
+            return  # nobody is left to use an answer
+        self.chat.discuss(said, self.mission.get("chat_replies", DEFAULT_REPLIES),
+                          self._chat_turn)
+
+    def _chat_turn(self, role: str, questions: list[dict[str, Any]]
+                   ) -> tuple[list[dict[str, str]], str]:
+        """Ask one robot to answer its teammates."""
+        stage = questions[-1]["stage"]
+        self._tell("replying", f"{self._member(role)} is replying", stage)
+        own = [n for n in self.outputs if self._stage_roles.get(n) == role]
+        outputs = {}
+        for name, out in self.outputs.items():
+            if self._stage_roles.get(name) == "owner":
+                continue
+            if name in own[-1:]:
+                outputs[name] = self._for_context(
+                    out, tested=role == "tester")
+            elif name in {q["stage"] for q in questions}:
+                outputs[name] = {
+                    k: v for k, v in self._for_context(
+                        out, tested=self._stage_roles.get(name) == "tester").items()
+                    if k != "deliverable"}
+            else:
+                outputs[name] = {"summary": str(out.get("summary", ""))[:500],
+                                 "verdict": out.get("verdict", "")}
+        # A small context window loses the end of its own work, visibly, and
+        # keeps the question.
+        room = (getattr(self.adapter, "capabilities", None) or {}).get(
+            "context_chars", CONTEXT_DELIVERABLE_CLAMP) // 2
+        for out in outputs.values():
+            text = out.get("deliverable") or ""
+            if len(text) > room:
+                out["deliverable"] = (text[:room] + f"\n[...{len(text) - room} "
+                                      "more characters not shown...]")
+        work = json.dumps(outputs, separators=(",", ":"), ensure_ascii=False)
+        context = (f"Mission: {self.mission['name']}\n"
+                   f"Mission brief: {self.mission['description']}\n\n"
+                   "The work so far (your own latest step in full, the others "
+                   f"in short):\n{work}")
+        try:
+            content, usage = self._chat_call(
+                role, system_prompt(role, *self._prompt_args()),
+                self.chat.turn_prompt(role, questions, context),
+                f"chat after {stage}")
+        except AdapterError:
+            # A missing answer is not worth a mission: the question stays in
+            # the transcript for the next steps.
+            self._tell("trouble", f"{self._member(role)} could not reply: the "
+                                  "model did not answer.", stage)
+            return [], ""
+        return self.chat.read_turn(content), str(usage.get("model") or "")
+
+    def _chat_ask(self, system: str, prompt: str) -> str:
+        """The check of one message before it enters a forum. "" when the
+        model does not answer, which keeps the message out."""
+        try:
+            return self._chat_call("supervisor", system, prompt, "forum check")[0]
+        except AdapterError:
+            return ""
+
+    def _chat_call(self, role: str, system: str, prompt: str,
+                   record: str) -> tuple[str, dict[str, Any]]:
+        content, usage = self.adapter.chat(
+            role, system, prompt,
+            self.mission.get("chat_model") or self.mission.get("model"))
+        self._chat_usage["calls"] += 1
+        for key in ("input_tokens", "output_tokens"):
+            self._chat_usage[key] += int(usage.get(key) or 0)
+        # Metered like a step, under a name that no mission step can have.
+        self.state.record_stage({"stage": record, "role": role, "attempt": 1,
+                                 "output": {"usage": usage}})
+        return content, usage
+
     def _prompt_args(self) -> tuple[Any, Any, str]:
         return (self.mission.get("roles"), self.mission.get("extra_orders"),
                 self.mission.get("prompts", "full"))
@@ -526,9 +795,25 @@ class Pipeline:
             lines.append("Metered so far (stage: model, input/output tokens):")
             for name, out in self.outputs.items():
                 use = (out or {}).get("usage") or {}
-                lines.append(f"- {name}: {use.get('model', 'unknown')}, "
-                             f"{use.get('input_tokens', 0)}/"
-                             f"{use.get('output_tokens', 0)}")
+                review = (out or {}).get("design_review") or {}
+                steps = [(f"{name}, {step['step']}", step["usage"])
+                         for step in review.get("metered", [])]
+                if use or not steps:
+                    steps.append((name, use))
+                for step_name, used in steps:
+                    lines.append(f"- {step_name}: {used.get('model', 'unknown')}, "
+                                 f"{used.get('input_tokens', 0)}/"
+                                 f"{used.get('output_tokens', 0)}")
+            notes = [n for out in self.outputs.values() for n in
+                     ((out or {}).get("design_review") or {}).get("harness_notes", [])]
+            if notes:
+                lines.append("What the design reviewers said about our way of "
+                             "working (weigh it, they saw one step only):")
+                lines += [f"- {n}" for n in notes]
+            if self._chat_usage["calls"]:
+                lines.append(f"- team chat, {self._chat_usage['calls']} replies and checks: "
+                             f"{self._chat_usage['input_tokens']}/"
+                             f"{self._chat_usage['output_tokens']}")
         real = self._last_test_run()
         if real and stage["role"] not in ("implementer", "tester"):
             lines.append(f"Real test run, done by the harness: {real['summary']}")
@@ -538,6 +823,8 @@ class Pipeline:
             step += f"\n\n{FILE_FORMAT}"
         elif self.test_runner and stage["role"] == "tester":
             step += f"\n\n{FILE_FORMAT} {TESTER_NOTE}"
+        if self.chat and stage["role"] != "owner":
+            step += f"\n\n{self.chat.step_note(stage['role'])}"
         return "\n".join(lines) + f"\n\nYour step: {step}"
 
     def _run_stage(self, stage: dict[str, Any], feedback: str | None) -> dict[str, Any]:
@@ -546,25 +833,163 @@ class Pipeline:
             task = f"{task}\n\nPRIOR FEEDBACK TO ADDRESS:\n{feedback}"
         context = {"mission": self.mission["name"],
                    "outputs": self._trimmed_context(stage)}
+        if "research_sources" in stage:
+            return self._research(stage, task, context)
+        out = self._ask_robot(stage, task, context)
+        if out.get("adapter_error"):
+            return out
+        # Only the first version goes to the panel: a replay answers specific
+        # findings, and reviewing it again would multiply the cost.
+        if stage["name"] in self._panel_stages and not self._runs.get(stage["name"]):
+            out = self._review_design(stage, task, context, out)
+        if self.test_runner and stage["role"] == "tester":
+            self._run_tests(out)
+        return out
+
+    def _research(self, stage: dict[str, Any], task: str,
+                  context: dict[str, Any]) -> dict[str, Any]:
+        """Propose, answer and, if needed, consult a peer (ADR-024)."""
+        def call(role: str, instruction: str) -> dict[str, Any]:
+            out = self._ask_robot({**stage, "role": role},
+                                  f"{task}\n{instruction}", context)
+            if out.get("adapter_error"):
+                raise AdapterError(out["summary"])
+            return out
+        return research.investigate(stage, call)
+
+    def _ask_robot(self, stage: dict[str, Any], task: str,
+                   context: dict[str, Any]) -> dict[str, Any]:
+        """The robot's own work, by the mission's adapter or, when that
+        account has no credit left, by the first backup that answers."""
+        def ask(adapter: Any, model: str | None) -> dict[str, Any]:
+            return self._ask(adapter, stage["role"], system_prompt(
+                stage["role"], *self._prompt_args()), task, context,
+                stage["name"], model)
+
+        # Per-stage model tiering (ADR-008); mission-level model is the
+        # default, env var the fallback inside the adapter.
+        out = ask(self.adapter, stage.get("model") or self.mission.get("model"))
+        if not out.get("out_of_credit"):
+            return out
+        tried = []
+        for backup in self.backups:
+            if not backup["adapter"]:
+                tried.append(f"{backup['label']}: not set up")
+                continue
+            other = ask(backup["adapter"], backup["model"])
+            if not other.get("adapter_error"):
+                return {**other, "stand_in": {
+                    "by": backup["label"], "name": backup["name"],
+                    "for": self.adapter.name}}
+            tried.append(f"{backup['label']}: {design_panel.problem(other)}")
+        reason = (f"{out['summary']} No backup could take over"
+                  + (f" ({'; '.join(tried)})." if tried else "."))
+        return {**out, "summary": reason, "findings": [reason]}
+
+    def _ask(self, adapter: Any, role: str, system: str, task: str,
+             context: dict[str, Any], stage: str,
+             model: str | None) -> dict[str, Any]:
+        """One model call. A failure becomes an output that no gate passes."""
         self._adapter_calls += 1
         try:
-            out = self.adapter.run_stage(
-                role=stage["role"], system_prompt=system_prompt(
-                    stage["role"], *self._prompt_args()),
-                task=task, context=context, stage=stage["name"],
-                # Per-stage model tiering (ADR-008); mission-level model is
-                # the default, env var the fallback inside the adapter.
-                model=stage.get("model") or self.mission.get("model"),
-            )
-            if self.test_runner and stage["role"] == "tester":
-                self._run_tests(out)
-            return out
+            return adapter.run_stage(role=role, system_prompt=system, task=task,
+                                     context=context, stage=stage, model=model)
         except AdapterError as e:
-            return {"role": stage["role"], "stage": stage["name"], "summary": str(e),
+            return {"role": role, "stage": stage, "summary": str(e),
                     "verdict": "NO-GO", "passed": False, "tests_passed": False,
                     "findings": [str(e)], "decisions": [], "challenges": [],
                     "artifacts": [], "adapter_error": True,
+                    "out_of_credit": isinstance(e, OutOfCredit),
                     "usage": {"input_tokens": 0, "output_tokens": 0, "model": "error"}}
+
+    def _review_design(self, stage: dict[str, Any], task: str,
+                       context: dict[str, Any],
+                       draft: dict[str, Any]) -> dict[str, Any]:
+        """Draft, independent reviews by other models, final version (ADR-020).
+
+        A reviewer that fails never blocks the mission; the owner sees at
+        sign-off who did not answer and why. When an account has no credit
+        left, the first backup that answers gives one review in its place.
+        """
+        name = stage["name"]
+        self.state.record_stage({"stage": f"{name}/draft", "role": stage["role"],
+                                 "attempt": 1, "output": draft})
+        with_draft = {**context, "outputs": {
+            **context["outputs"], "draft": self._for_context(draft)}}
+        review_task = design_panel.REVIEW_TASK.format(task=task)
+
+        def review(reviewer: dict[str, Any]) -> dict[str, Any]:
+            step = f"{name}/review by {reviewer['label']}"
+            out = self._ask(reviewer["adapter"], design_panel.REVIEWER_ROLE,
+                            design_panel.REVIEWER_PROMPT, review_task,
+                            with_draft, step, reviewer["model"])
+            # Recorded as it arrives, so a watcher sees each review live.
+            self.state.record_stage({"stage": step, "attempt": 1, "output": out,
+                                     "role": design_panel.REVIEWER_ROLE,
+                                     "reviewer": reviewer["label"]})
+            return out
+
+        with ThreadPoolExecutor(max_workers=len(self.reviewers)) as ex:
+            outs = list(ex.map(review, self.reviewers))
+        reviews = [(r["label"], out) for r, out in zip(self.reviewers, outs)]
+        unpaid = [who for who, out in reviews if out.get("out_of_credit")]
+        on_panel = {r["name"]: False for r in self.reviewers}
+        for r, out in zip(self.reviewers, outs):
+            on_panel[r["name"]] |= design_panel.answered(out)
+        author = (draft.get("stand_in") or {}).get("name", self.adapter.name)
+        for backup in self.backups if unpaid else []:
+            if on_panel.get(backup["name"]):
+                break  # it already reviews, and asking it twice adds nothing
+            if (backup["name"] in on_panel or backup["name"] == author
+                    or not backup["adapter"]):
+                continue
+            who = f"{backup['label']}, for {' and '.join(unpaid)}"
+            out = review({**backup, "label": who})
+            reviews.append((who, out))
+            if design_panel.answered(out):
+                break
+        usable = [(who, out) for who, out in reviews if design_panel.answered(out)]
+        notes = [f"{who}: {note}" for who, out in usable
+                 for note in design_panel.entries(out, "harness_notes")]
+        self.state.record_harness_notes(name, notes)
+        metered = [{"step": "draft", "usage": draft.get("usage") or {}},
+                   *({"step": f"review by {who}", "usage": out.get("usage") or {}}
+                     for who, out in reviews)]
+
+        final, revised = draft, None
+        if not usable:
+            result = "No review arrived, so this is the unreviewed draft."
+        elif not any(design_panel.entries(out, "findings") for _, out in usable):
+            result = "They found nothing to change."
+        else:
+            revised = self._ask_robot(
+                stage, design_panel.revision_task(task, usable), with_draft)
+            if design_panel.answered(revised) and (
+                    revised.get("deliverable") or not draft.get("deliverable")):
+                final = revised
+                result = "The design was revised after their reviews."
+            else:
+                self.state.record_stage({"stage": f"{name}/failed revision",
+                                         "role": stage["role"], "attempt": 1,
+                                         "output": revised})
+                metered.append({"step": "failed revision",
+                                "usage": revised.get("usage") or {}})
+                result = ("The revision failed, so this is the draft and their "
+                          "findings are still open.")
+                revised, final = None, {**draft, "findings": [
+                    *design_panel.entries(draft, "findings"),
+                    *(f"Open, from {who}: {f}" for who, out in usable
+                      for f in design_panel.entries(out, "findings"))]}
+        if final is not revised:
+            # The draft's tokens are already recorded with the draft itself.
+            final = {**final, "usage": {}}
+        return {**final, "design_review": {
+            "reviewers": [{"reviewer": who, "answered": design_panel.answered(out),
+                           "problem": design_panel.problem(out),
+                           "verdict": out.get("verdict", ""),
+                           "findings": len(design_panel.entries(out, "findings"))}
+                          for who, out in reviews],
+            "result": result, "harness_notes": notes, "metered": metered}}
 
     def _last_test_run(self) -> dict[str, Any] | None:
         runs = [out["test_run"] for out in self.outputs.values()
@@ -631,9 +1056,8 @@ class Pipeline:
         for name in reversed(self.outputs):
             out = self.outputs[name] or {}
             if name in full:
-                picked[name] = self._clamp_output(
-                    {k: v for k, v in out.items()
-                     if k not in ("decisions", "challenges", "usage")})
+                picked[name] = self._for_context(
+                    out, tested=self._stage_roles.get(name) == "tester")
             elif budget_left:
                 entry = {"summary": str(out.get("summary", ""))[:500],
                          "verdict": out.get("verdict", "")}
@@ -643,6 +1067,18 @@ class Pipeline:
                 else:
                     picked[name] = entry
         return {name: picked[name] for name in self.outputs if name in picked}
+
+    @classmethod
+    def _for_context(cls, out: dict[str, Any],
+                     tested: bool = False) -> dict[str, Any]:
+        """An output as the next robot sees it, without the paper trail."""
+        if not tested:
+            # Other roles fill this in as true, which reads as a test result.
+            out = {k: v for k, v in out.items() if k != "tests_passed"}
+        return cls._clamp_output(
+            {k: v for k, v in out.items()
+             if k not in ("decisions", "challenges", "usage", "design_review",
+                          "stand_in", "messages")})
 
     @staticmethod
     def _clamp_output(out: dict[str, Any]) -> dict[str, Any]:
@@ -667,6 +1103,9 @@ class Pipeline:
                 items = value[:CONTEXT_LIST_ITEMS]
                 clamped[key] = [v[:CONTEXT_STRING_CLAMP] if isinstance(v, str)
                                 else v for v in items]
+                if len(value) > len(items):
+                    clamped[key].append(
+                        f"[...{len(value) - len(items)} more not shown...]")
             elif isinstance(value, dict):
                 clamped[key] = {k: v[:CONTEXT_STRING_CLAMP]
                                  if isinstance(v, str) else v
@@ -697,6 +1136,11 @@ class Pipeline:
         lines = [f"Mission: {self.mission['name']}"]
         for name, out in self.outputs.items():
             lines.append(f"- {name}: {out.get('summary', '')}")
+            if out.get("stand_in"):
+                lines.append(f"  Done by {out['stand_in']['by']}, because "
+                             f"{out['stand_in']['for']} is out of credit.")
             if out.get("test_run"):
                 lines.append(f"  Real test run: {out['test_run']['summary']}")
+            if out.get("design_review"):
+                lines.append(f"  {design_panel.summary_line(out['design_review'])}")
         return "\n".join(lines)

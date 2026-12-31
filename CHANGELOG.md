@@ -14,6 +14,54 @@ Dates are YYYY-MM-DD.
 ## [Unreleased]
 
 ### Added
+- **Research stages** (ADR-024): give a stage `research_sources`, and its robot
+  proposes a question, answers it from those excerpts and asks a peer when a
+  quote does not match. Research without exact quotes stops the mission. The
+  daily watch instructions in `AGENTS.md` follow the same steps.
+- `LEAGUE_MAX_TOKENS` caps the length of one reply on the OpenAI-compatible
+  adapters, for local models without a limit of their own.
+- **Models from other providers can review the design** (ADR-020). List them
+  under `"design_panel"` in a mission. The robot writes a draft, each reviewer
+  reads it independently, and the robot answers every finding and delivers the
+  final version. The reviewers' notes on the harness itself are collected in
+  `harness-notes.md`. Off by default. Example:
+  `examples/missions/design-panel-mission.json`.
+- **Backup models** (ADR-021): when an account runs out of credit, Mistral
+  takes over the step, then DeepSeek if Mistral fails. This covers the robots'
+  own work and the design reviewers. The next sign-off says who did what and
+  why. `"backups"` in a mission changes the list.
+- Two adapters, now 18: `openai` (api.openai.com) and `openrouter` (one key for
+  models of many providers).
+- **Team chat** (ADR-022): with `--chat` or `"chat": true`, the robots ask and
+  answer each other between steps, and later steps read what was said. Watch it
+  live in Discord by setting `LEAGUE_DISCORD_WEBHOOK`; each robot posts under
+  its own name and picture. Off by default, because answers are extra model
+  calls (at most 3 per step, see `chat_replies` and `chat_model`). Chat never
+  changes a verdict or gives a sign-off.
+  Robots can also open a topic for a subject that needs a longer talk, at most
+  5 per mission, using an open one first. `chat_forums` gives each Discord
+  forum one purpose, and `chat_forum` names the one a mission's topics go to.
+  Every mission knows the forums `research` and `projects` unless it names its
+  own.
+  Every robot has to acknowledge the purpose of each forum before it can write
+  in a topic, and a model checks each message first: what belongs elsewhere is
+  held back, and what has no category goes to the main channel. At the end of a
+  run the harness waits until Discord has taken the last messages.
+- **Archive of each project's artifacts** (ADR-022): with
+  `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS` set, the work of each step goes to
+  its own Discord forum, one post per project, with its category and version
+  and the files attached. Files that seem to hold a secret are held back. The
+  new `archive` command does the same for a mission that already ran.
+- **The robots' own Discord bots** (ADR-023): the new `bots` command keeps one
+  bot per robot online, shown as idle, without model calls. Each introduces
+  itself in the attendance channel, pins that and acknowledges the owner's forum
+  posts. The owner can veto by replying, and a hosted copy can take over when
+  the owner's computer goes silent; only one copy is ever active. `--check`
+  lists what the setup still needs. Tested against stand-ins, not yet against
+  the real Discord. A `Dockerfile` runs the bots on a hosted service from
+  variables alone, and the program waits while the setup is unfinished.
+- With `LEAGUE_DISCORD_OWNER_ID` set, the harness mentions the mission owner in
+  Discord when a mission waits for a sign-off or is stuck.
 - **Real test runs** (ADR-018): set `"run_tests": true` in a mission and the
   harness runs the builder's and Tinny Tim's unittest files after the test
   step. The real result decides the gate, and every later robot and the
@@ -22,7 +70,43 @@ Dates are YYYY-MM-DD.
   default.
   Python projects that use only the standard library.
 
+### Changed
+- **Claude is now the default model for the robots** (ADR-019). A mission that
+  names no adapter runs on Claude (`claude-opus-5-6`) and needs
+  `ANTHROPIC_API_KEY`. Without a key it stops before the first step. The offline
+  demo now needs `--adapter mock`. `LEAGUE_ADAPTER` changes the default on one
+  computer. Every run starts by naming the model it uses.
+
 ### Fixed
+- `--resume` no longer counts a failed call or unresolved research as finished
+  when the stage has no gate.
+- The DeepSeek adapter's default is no longer a retired model name. It is now
+  `deepseek-v4-pro`, and streamed replies report their token counts.
+- The Gemini adapter's default model is now `gemini-4-hydrogen`; Google no longer
+  offers the old default to new users. Thinking tokens, which Google bills, are
+  now counted.
+- A model may now think for 10 minutes before it answers (it was 4). After that
+  the step fails instead of asking, and possibly paying, again.
+- The next robots no longer see `tests_passed` from steps that run no tests.
+- When a service keeps failing, the error now says what it answered. An empty
+  balance at OpenAI stops at once instead of being retried.
+- The Gemini key is sent in a header, no longer in the web address, where it
+  could end up in logs.
+- A reply that is valid JSON but not an object, or a connection that breaks
+  mid-reply, no longer crashes the run.
+- The Claude adapter works with current Claude models: it no longer sends a
+  temperature, which they reject, and its default is no longer a retired model.
+  Replies can be 64,000 tokens long (was 8,192). A reply that is cut off or
+  declined is reported as an error, and an overloaded service is retried.
+- **A real test run no longer calls skipped tests passed.** The result names the
+  system, the Python version and each skipped test with its reason. If every
+  test was skipped, the test step fails.
+- Lists passed between robots kept only their first 10 entries, without saying
+  so. They now keep 25, and a longer list says how many are missing.
+- Flexo (release planning) now receives the tests, the security review and the
+  quality review in full, so he can see which conditions are still open.
+- With `"run_tests": true`, the robots are asked to hand over a README and other
+  files the project ships as real files, not only Python code.
 - Removed a rule that appeared twice in the packs of Malfunctioning Eddie (the
   verdict contract) and the Robot Devil (task completion), left over from the
   last pack merge.
@@ -34,8 +118,9 @@ Dates are YYYY-MM-DD.
   judge quality with only a summary of the tests.
 - Complete work reaches the next robots. The first live mission cut a small
   tool's build at 16,000 characters, so the tester and reviewers never saw its
-  README or all of its tests. The limit is now 40,000 per work product, and the
-  default context budget went from 60,000 to 160,000 characters to hold it. If
+  README or all of its tests. The limit is now 60,000 per work product (a second
+  mission's build was 47,000), and the default context budget went from 60,000
+  to 240,000 characters to hold it. If
   your model has a small context window, set `LEAGUE_CONTEXT_CHARS=60000`.
 - A robot that wrote its decisions or challenges as plain sentences crashed
   the run. They are now recorded as written.

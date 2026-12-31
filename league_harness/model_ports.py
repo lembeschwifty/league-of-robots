@@ -18,11 +18,13 @@ instead of burning the remote-endpoint retry budget.
 
 Designations (owner's decision, Nov 2026, extended by ADR-015): ollama,
 openai-compat, openclaw, qwen, deepseek, glm, kimi, huggingface, vllm,
-llamacpp and lmstudio are the open-source / local-model routes.
+llamacpp and lmstudio are the open-source / local-model routes. Claude
+(anthropic) is the default for missions that name no adapter (ADR-019).
 """
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import socket
@@ -35,6 +37,19 @@ from typing import Any, Callable
 
 class AdapterError(Exception):
     """Raised when an adapter cannot be resolved or a port fails."""
+
+
+class OutOfCredit(AdapterError):
+    """The account cannot pay for the call: no credit, or a used-up plan."""
+
+
+# Used when a mission names no adapter (ADR-019). LEAGUE_ADAPTER changes it
+# for one computer without editing any mission.
+DEFAULT_ADAPTER = "anthropic"
+
+
+def default_adapter() -> str:
+    return os.environ.get("LEAGUE_ADAPTER", "").strip() or DEFAULT_ADAPTER
 
 
 # ---------------------------------------------------------------------------
@@ -90,8 +105,9 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
         "key_env": "ANTHROPIC_API_KEY",
         "model_env": "ANTHROPIC_MODEL",
         "default_base_url": "https://api.anthropic.com/v1",
-        "default_model": "claude-sonnet-4-5",
-        "notes": "Anthropic Messages API (own wire format).",
+        "default_model": "claude-opus-5-6",
+        "notes": "Anthropic Messages API (own wire format). The default "
+                 "adapter for missions that name none.",
     },
     "google": {
         "kind": "google",
@@ -101,8 +117,38 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
         "key_env": "GEMINI_API_KEY",
         "model_env": "GOOGLE_MODEL",
         "default_base_url": "https://generativelanguage.googleapis.com/v1beta",
-        "default_model": "gemini-2.5-flash",
+        "default_model": "gemini-4-hydrogen",
         "notes": "Google Gemini API (generateContent wire format).",
+    },
+    "openai": {
+        "kind": "openai",
+        "requires_key": True,
+        "open_source_local": False,
+        # Not OPENAI_BASE_URL / OPENAI_MODEL: those configure openai-compat,
+        # and a run can use both at once (ADR-020).
+        "base_url_env": "OPENAI_API_URL",
+        "key_env": "OPENAI_API_KEY",
+        "model_env": "OPENAI_GPT_MODEL",
+        "default_base_url": "https://api.openai.com/v1",
+        "default_model": "gpt-6.2-sol",
+        "temperature": None,  # OpenAI: leave it out for GPT-6 models
+        "stream_usage": True,
+        "notes": "OpenAI API (api.openai.com), Chat Completions.",
+    },
+    "openrouter": {
+        "kind": "openai",
+        "requires_key": True,
+        "open_source_local": False,
+        "base_url_env": "OPENROUTER_BASE_URL",
+        "key_env": "OPENROUTER_API_KEY",
+        "model_env": "OPENROUTER_MODEL",
+        "default_base_url": "https://openrouter.ai/api/v1",
+        "default_model": None,
+        "temperature": None,
+        "stream_usage": True,
+        "notes": "OpenRouter: one key for models of many providers. Set the "
+                 "model to an id from openrouter.ai/models, for example "
+                 "'openai/gpt-6.2-sol'.",
     },
     "huggingface": {
         "kind": "openai",
@@ -224,9 +270,11 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
         "base_url_env": "DEEPSEEK_BASE_URL",
         "key_env": "DEEPSEEK_API_KEY",
         "model_env": "DEEPSEEK_MODEL",
-        "default_base_url": "https://api.deepseek.com/v1",
-        "default_model": "deepseek-chat",
-        "notes": "DeepSeek via its OpenAI-compatible API.",
+        "default_base_url": "https://api.deepseek.com",
+        "default_model": "deepseek-v4-pro",
+        "stream_usage": True,
+        "notes": "DeepSeek via its OpenAI-compatible API. 'deepseek-flash' is "
+                 "the cheaper model.",
     },
     "glm": {
         "kind": "openai",
@@ -256,7 +304,10 @@ ADAPTER_REGISTRY: dict[str, dict[str, Any]] = {
 OPEN_SOURCE_LOCAL_ADAPTERS = tuple(
     sorted(n for n, s in ADAPTER_REGISTRY.items() if s["open_source_local"]))
 
-REMOTE_TIMEOUT_SECONDS = 240
+# A model can think for minutes without sending anything: Gemini needed more
+# than 4 on a full design review.
+REMOTE_TIMEOUT_SECONDS = 600
+RETRY_STATUSES = (429, 500, 502, 503, 529)  # 529: Claude is overloaded
 LOCAL_TIMEOUT_SECONDS = 30  # a silent local endpoint fails fast, not in minutes
 
 PREFLIGHT_TIMEOUT_SECONDS = 2  # local pre-flight probe (ADR-011)
@@ -289,7 +340,7 @@ def max_output_chars() -> int:
 # the paper trail and degrades explicitly (bounce-back, context chunking)
 # when a stage's needs exceed it. Limits are deliberately conservative
 # char estimates, not trusted backend claims.
-DEFAULT_CONTEXT_CHARS = 160000
+DEFAULT_CONTEXT_CHARS = 240000
 MIN_CONTEXT_CHARS = 4000
 
 
@@ -348,6 +399,27 @@ def _timeout_for(base_url: str) -> int:
 # Shared transport helpers: pacing, backoff, one JSON POST.
 # ---------------------------------------------------------------------------
 
+def _out_of_credit(reason: str) -> bool:
+    """Waiting does not help here. HTTP 402 is the common answer; OpenAI sends
+    429, like a rate limit, and Claude sends 400."""
+    return reason.startswith("HTTP 402") or any(sign in reason for sign in (
+        "insufficient_quota", "credit_balance_exhausted",
+        "credit balance is too low", "reached your specified API usage limits"))
+
+
+def _gave_up_waiting(e: Exception, timeout: int) -> bool:
+    """The request arrived but no answer came in the full waiting time. The
+    service may bill for that work, so asking again could cost twice."""
+    return isinstance(e, TimeoutError) and timeout >= REMOTE_TIMEOUT_SECONDS
+
+
+def _refusal(reason: str, message: str) -> AdapterError:
+    # A quota that is still used up after every retry will not clear soon.
+    used_up = reason.startswith("HTTP 429") and "quota" in reason.lower()
+    kind = OutOfCredit if _out_of_credit(reason) or used_up else AdapterError
+    return kind(message)
+
+
 class Pacer:
     """Minimum interval between requests (owner's pace-and-space preference).
 
@@ -382,18 +454,19 @@ class Pacer:
                 with urllib.request.urlopen(req, timeout=timeout) as resp:
                     return json.load(resp)
             except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503):
+                reason = f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"
+                if e.code in RETRY_STATUSES and not _out_of_credit(reason):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
-                raise AdapterError(
-                    f"{label} HTTP {e.code}: {e.read().decode()[:400]}") from e
-            except (TimeoutError, OSError) as e:
-                if attempt < self.max_retries:
+                raise _refusal(reason, f"{label} {reason}") from e
+            except (OSError, http.client.HTTPException) as e:
+                if attempt < self.max_retries and not _gave_up_waiting(e, timeout):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise AdapterError(f"{label} timed out: {e}") from e
-        raise AdapterError(
-            f"{label} still failing after {self.max_retries} attempts")
+        raise _refusal(
+            reason, f"{label} still failing after {self.max_retries} attempts. "
+            f"Last answer: {reason}")
 
     def post_stream(self, url: str, body: dict[str, Any], headers: dict[str, str],
                     timeout: int = REMOTE_TIMEOUT_SECONDS,
@@ -419,19 +492,20 @@ class Pacer:
                 resp = urllib.request.urlopen(req, timeout=timeout)
                 break
             except urllib.error.HTTPError as e:
-                if e.code in (429, 500, 502, 503):
+                reason = f"HTTP {e.code}: {e.read().decode('utf-8', 'replace')[:400]}"
+                if e.code in RETRY_STATUSES and not _out_of_credit(reason):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
-                raise AdapterError(
-                    f"{label} HTTP {e.code}: {e.read().decode()[:400]}") from e
-            except (TimeoutError, OSError) as e:
-                if attempt < self.max_retries:
+                raise _refusal(reason, f"{label} {reason}") from e
+            except (OSError, http.client.HTTPException) as e:
+                if attempt < self.max_retries and not _gave_up_waiting(e, timeout):
                     time.sleep(min(30.0, 2.0 ** attempt))
                     continue
                 raise AdapterError(f"{label} timed out: {e}") from e
         else:
-            raise AdapterError(
-                f"{label} still failing after {self.max_retries} attempts")
+            raise _refusal(
+                reason, f"{label} still failing after {self.max_retries} "
+                f"attempts. Last answer: {reason}")
 
         cap = max_output_chars()
         text_parts: list[str] = []
@@ -465,7 +539,7 @@ class Pacer:
                             break  # hard output cap: stop reading, stop paying
                     if usage_update:
                         usage.update(usage_update)
-        except (TimeoutError, OSError) as e:
+        except (OSError, http.client.HTTPException) as e:
             # A stream interrupted mid-generation is an honest failure: the
             # partial output is discarded and the error surfaces as an
             # AdapterError (the pipeline only catches AdapterError).
@@ -576,7 +650,8 @@ class ModelPort:
             raise AdapterError(
                 f"Adapter {self.name!r} needs {spec['key_env']} set for "
                 f"remote endpoint {base_url!r}. Env-var keys only; never "
-                "paste tokens into mission specs or chat.")
+                "paste tokens into mission specs or chat. For a free offline "
+                "dry run, use --adapter mock.")
         # OpenClaw's gateway routes to the configured agent, so it needs no
         # model; every other live port does (fail fast, not mid-pipeline).
         if spec.get("model_required", True) and spec["kind"] != "mock" \
@@ -617,7 +692,7 @@ class MockPort(ModelPort):
 class OpenAICompatPort(ModelPort):
     """OpenAI Chat Completions wire format.
 
-    One transport for: mistral, openai-compat, qwen, deepseek, glm, kimi and
+    One transport for: mistral, openai, openrouter, openai-compat, qwen, deepseek, glm, kimi and
     OpenClaw's gateway endpoint. Differences are pure configuration
     (base URL, env-var names, default model) carried by the registry.
     """
@@ -634,8 +709,16 @@ class OpenAICompatPort(ModelPort):
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
             ],
-            "temperature": 0.2,
         }
+        temperature = self.spec.get("temperature", 0.2)
+        if temperature is not None:
+            body["temperature"] = temperature
+        # A cap for backends that have none of their own, so one step cannot
+        # run for many minutes.
+        limit = os.environ.get("LEAGUE_MAX_TOKENS", "").strip()
+        if limit.isdigit() and int(limit):
+            body["max_completion_tokens" if self.name == "openai"
+                 else "max_tokens"] = int(limit)
         if cfg["model"] is None:
             del body["model"]  # OpenClaw gateway: routing, not model ids
         headers = {"Content-Type": "application/json"}
@@ -645,6 +728,9 @@ class OpenAICompatPort(ModelPort):
         label = f"adapter {self.name!r}"
         if streaming_enabled():
             body["stream"] = True
+            if self.spec.get("stream_usage"):
+                # These services count tokens in a stream only when asked.
+                body["stream_options"] = {"include_usage": True}
             text, usage = self.pacer.post_stream(
                 url, body, headers, timeout=_timeout_for(cfg["base_url"]),
                 label=label, sse=True, extract=self._stream_extract)
@@ -740,8 +826,22 @@ class MistralAgentsPort(OpenAICompatPort):
                        cfg["model"]))
 
 
+# The output limit covers Claude's thinking as well as the answer. Requests
+# that do not stream stay lower, so they finish within the timeout.
+ANTHROPIC_MAX_TOKENS = 64000
+ANTHROPIC_MAX_TOKENS_NO_STREAM = 16000
+
+# Models whose declined requests the API can re-run on another Claude model.
+ANTHROPIC_FALLBACK_MODELS = ("claude-opus-5", "claude-fable-5",
+                             "claude-sonnet-5-5", "claude-sonnet-5-6")
+ANTHROPIC_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
+
 class AnthropicPort(ModelPort):
-    """Anthropic Messages API (own wire format)."""
+    """Anthropic Messages API (own wire format).
+
+    No temperature is sent: current Claude models reject it.
+    """
 
     kind = "anthropic"
 
@@ -751,16 +851,19 @@ class AnthropicPort(ModelPort):
         self._preflight(cfg["base_url"])
         body = {
             "model": cfg["model"],
-            "max_tokens": 8192,
+            "max_tokens": (ANTHROPIC_MAX_TOKENS if streaming_enabled()
+                           else ANTHROPIC_MAX_TOKENS_NO_STREAM),
             "system": system_prompt,
             "messages": [{"role": "user", "content": user_prompt}],
-            "temperature": 0.2,
         }
         headers = {
             "Content-Type": "application/json",
             "x-api-key": cfg["api_key"],
             "anthropic-version": "2023-06-01",
         }
+        if cfg["model"].startswith(ANTHROPIC_FALLBACK_MODELS):
+            body["fallbacks"] = "default"
+            headers["anthropic-beta"] = ANTHROPIC_FALLBACK_BETA
         url = f"{cfg['base_url']}/messages"
         label = f"adapter {self.name!r}"
         if streaming_enabled():
@@ -768,6 +871,7 @@ class AnthropicPort(ModelPort):
             text, usage = self.pacer.post_stream(
                 url, body, headers, timeout=_timeout_for(cfg["base_url"]),
                 label=label, sse=True, extract=self._stream_extract)
+            self._check_stop(usage.get("stop_reason"))
             return (text,
                     _usage(usage.get("input_tokens"),
                             usage.get("output_tokens"), cfg["model"]))
@@ -780,26 +884,43 @@ class AnthropicPort(ModelPort):
         except (KeyError, TypeError) as e:
             raise AdapterError(
                 f"Unexpected {self.name} response shape: {e}") from e
+        self._check_stop(payload.get("stop_reason"))
         text = "\n".join(p.get("text", "") for p in parts
                          if isinstance(p, dict) and p.get("type") == "text").strip()
         return (text,
                 _usage(usage.get("input_tokens"), usage.get("output_tokens"),
                        cfg["model"]))
 
+    def _check_stop(self, reason: str | None) -> None:
+        """An unfinished or declined reply is an error, never an answer."""
+        if reason == "refusal":
+            raise AdapterError(
+                f"adapter {self.name!r}: Claude declined this request.")
+        if reason == "max_tokens":
+            raise AdapterError(
+                f"adapter {self.name!r}: the reply was cut off at the output "
+                "limit. Split the stage into smaller ones.")
+
     @staticmethod
     def _stream_extract(event: dict[str, Any]) -> tuple[str, dict[str, Any]]:
-        """Anthropic SSE event -> (text piece, usage update)."""
+        """Anthropic SSE event -> (text piece, usage and stop reason update)."""
+        if event.get("type") == "error":
+            err = event.get("error") or {}
+            raise AdapterError(
+                f"Claude stopped mid-reply: {err.get('type')}: {err.get('message')}")
         piece = ""
         if event.get("type") == "content_block_delta":
             piece = (event.get("delta") or {}).get("text") or ""
         usage_update: dict[str, Any] = {}
         if event.get("type") in ("message_start", "message_delta"):
             u = (event.get("message") or {}).get("usage") or event.get("usage") or {}
-            if u:
-                usage_update = {
-                    "input_tokens": u.get("input_tokens"),
-                    "output_tokens": u.get("output_tokens"),
-                }
+            # message_delta may carry only the output count: a missing field
+            # must not erase the input count from message_start.
+            usage_update = {k: u[k] for k in ("input_tokens", "output_tokens")
+                            if u.get(k) is not None}
+            reason = (event.get("delta") or {}).get("stop_reason")
+            if reason:
+                usage_update["stop_reason"] = reason
         return piece, usage_update
 
 
@@ -817,19 +938,19 @@ class GooglePort(ModelPort):
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {"temperature": 0.2},
         }
-        headers = {"Content-Type": "application/json"}
+        # The key travels in a header: addresses end up in logs.
+        headers = {"Content-Type": "application/json",
+                   "x-goog-api-key": cfg["api_key"]}
         label = f"adapter {self.name!r}"
         if streaming_enabled():
             url = (f"{cfg['base_url']}/models/{cfg['model']}:streamGenerateContent"
-                   f"?key={cfg['api_key']}&alt=sse")
+                   "?alt=sse")
             text, usage = self.pacer.post_stream(
                 url, body, headers, timeout=_timeout_for(cfg["base_url"]),
                 label=label, sse=True, extract=self._stream_extract)
             return (text,
-                    _usage(usage.get("promptTokenCount"),
-                            usage.get("candidatesTokenCount"), cfg["model"]))
-        url = (f"{cfg['base_url']}/models/{cfg['model']}:generateContent"
-               f"?key={cfg['api_key']}")
+                    self._norm_usage(usage, cfg["model"]))
+        url = f"{cfg['base_url']}/models/{cfg['model']}:generateContent"
         payload = self.pacer.post_json(url, body, headers,
                                        timeout=_timeout_for(cfg["base_url"]),
                                        label=label)
@@ -841,8 +962,7 @@ class GooglePort(ModelPort):
                 f"Unexpected {self.name} response shape: {e}") from e
         text = "\n".join(p.get("text", "") for p in parts if isinstance(p, dict)).strip()
         return (text,
-                _usage(usage.get("promptTokenCount"),
-                       usage.get("candidatesTokenCount"), cfg["model"]))
+                self._norm_usage(usage, cfg["model"]))
 
     @staticmethod
     def _stream_extract(chunk: dict[str, Any]) -> tuple[str, dict[str, Any]]:
@@ -856,11 +976,17 @@ class GooglePort(ModelPort):
             pass
         usage_update: dict[str, Any] = {}
         if chunk.get("usageMetadata"):
-            usage_update = {
-                "promptTokenCount": chunk["usageMetadata"].get("promptTokenCount"),
-                "candidatesTokenCount": chunk["usageMetadata"].get("candidatesTokenCount"),
-            }
+            usage_update = {k: v for k, v in chunk["usageMetadata"].items()
+                            if v is not None}
         return piece, usage_update
+
+    @staticmethod
+    def _norm_usage(usage: dict[str, Any], model: str | None) -> dict[str, Any]:
+        """Gemini counts its thinking apart from the answer; both are billed
+        as output."""
+        return _usage(usage.get("promptTokenCount"),
+                      (usage.get("candidatesTokenCount") or 0)
+                      + (usage.get("thoughtsTokenCount") or 0), model)
 
 
 class OllamaPort(ModelPort):

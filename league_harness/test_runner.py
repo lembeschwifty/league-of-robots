@@ -31,7 +31,8 @@ FILE_FORMAT = (
     "with a line `## File: path/name.py`, then give the whole file in one fenced "
     "code block (use a longer fence if the file itself contains one). Python "
     "only, standard library only. Put unittest files named test_*.py next to "
-    "the code.")
+    "the code. Hand over other files the project ships, such as README.md, the "
+    "same way.")
 TESTER_NOTE = (
     "The harness runs your test files together with the build in a sandbox "
     "right after you answer, and the real result decides this gate. Hand over "
@@ -42,9 +43,13 @@ _FILE = re.compile(r"^#+ File: *`?([^\n`]+?)`? *\n+(`{3,})[^\n`]*\n(.*?)^\2 *$",
                    re.M | re.S)
 
 _UNPACK = "mkdir /tmp/work && tar -xf - -C /tmp/work && cd /tmp/work || exit 125; "
+# The verbose run names each skipped test. Lines of passing tests are left out.
 _TEST = (
-    f"timeout {TEST_SECONDS} python3 -m unittest > /tmp/output 2>&1; code=$?; "
-    f"tail -c {OUTPUT_CHARS} /tmp/output; exit $code")
+    "python3 -c \"import platform as p; print('Ran on', p.system(), "
+    "'with Python', p.python_version())\"; "
+    f"timeout {TEST_SECONDS} python3 -m unittest -v > /tmp/output 2>&1; code=$?; "
+    f"grep -v ' [.][.][.] ok$' /tmp/output | tail -c {OUTPUT_CHARS}; exit $code")
+_SKIPPED = re.compile(r"^(\w+) \(.*\)(?:\n.*)? \.\.\. skipped (.+)$", re.M)
 
 
 class TestRunError(Exception):
@@ -87,15 +92,26 @@ class Runner:
             return _result(False, False, 0, "The tests could not be run.", output)
         counted = re.search(r"^Ran (\d+) tests? in ", output, re.M)
         count = int(counted.group(1)) if counted else 0
+        skips = re.search(r"^(?:OK|FAILED) \(.*?skipped=(\d+)", output, re.M)
+        skipped = int(skips.group(1)) if skips else 0
+        where = re.search(r"^Ran (on .+ with Python \S+)$", output, re.M)
+        ran = f"{count} tests ran" + (f" {where.group(1)}" if where else "")
+        if skipped:
+            # A skipped test proves nothing, so nobody may read it as a pass.
+            named = [f"{n}: {why}" for n, why in _SKIPPED.findall(output)[:10]]
+            ran += f", {skipped} of them skipped" + (
+                f" ({'; '.join(named)})" if named else "")
         if code == 124:
             summary = f"The tests did not finish within {TEST_SECONDS} seconds."
+        elif count and count == skipped:
+            summary = f"{ran}. Nothing was tested."
         elif code == 0 and count:
-            summary = f"{count} tests ran and all passed."
+            summary = f"{ran}. {'The others' if skipped else 'All'} passed."
         elif not count:
             summary = "No test ran. The files may be misnamed or fail to load."
         else:
-            summary = f"{count} tests ran and at least one failed."
-        return _result(True, code == 0 and count > 0, count, summary, output)
+            summary = f"{ran}. At least one failed."
+        return _result(True, code == 0 and count > skipped, count, summary, output)
 
 
 class SandCastleRunner(Runner):

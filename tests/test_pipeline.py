@@ -1,12 +1,16 @@
 """Pipeline-level tests: full runs, bounce-back routing, human gates, roles. Run: python -m unittest"""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 
 from league_harness.agents import ROLES, VALID_ROLES
 from league_harness.pipeline import DEFAULT_PIPELINE, Pipeline, load_mission
+
+# Offline: missions here that name no adapter must not reach Claude.
+os.environ["LEAGUE_ADAPTER"] = "mock"
 
 
 def make_pipeline(mission: dict, auto_approve: bool = True):

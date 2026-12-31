@@ -6,6 +6,7 @@ Run: python -m unittest
 """
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,9 @@ from league_harness.pipeline import (
     _validate_mission,
     load_mission,
 )
+
+# Offline: missions here that name no adapter must not reach Claude.
+os.environ["LEAGUE_ADAPTER"] = "mock"
 
 
 def make_pipeline(mission: dict, approve=True):

@@ -18,6 +18,9 @@ from league_harness.model_ports import (DEFAULT_CONTEXT_CHARS, MIN_CONTEXT_CHARS
                                          context_chars, negotiate)
 from league_harness.pipeline import Pipeline
 
+# Offline: missions here that name no adapter must not reach Claude.
+os.environ["LEAGUE_ADAPTER"] = "mock"
+
 
 class FakePort:
     """Scripted transport: returns queued replies, records every prompt."""

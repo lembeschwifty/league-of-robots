@@ -25,7 +25,7 @@ Why people use it:
 5. **No vendor lock-in.** The same team runs on 11 AI backends, including free local models (Ollama, vLLM, llama.cpp). Keys live in environment variables, never in files.
 6. **Prototype first.** It asks you to approve the plan and review a small prototype *before* any real code is written.
 7. **Costs stay visible and bounded.** Token use is metered per step. A `lite` profile handles small jobs, and `--resume` continues a blocked run without paying twice for steps that already passed.
-8. **It verifies itself.** A 211-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
+8. **It verifies itself.** A 376-test suite runs automatically on every push and pull request, and that same automation mechanically enforces the project's own rules (changelog updates, no personal names in the repo).
 
 <details>
 <summary><strong>Show the mission flow diagram</strong></summary>
@@ -49,7 +49,7 @@ Open a terminal in this folder and run:
 
 ```bash
 # Watch a full run, offline, no accounts or keys needed
-python -m league_harness.cli run examples/missions/example-mission.json
+python -m league_harness.cli run examples/missions/example-mission.json --adapter mock
 
 # Use your own task: copy that file, change "description", run it again
 ```
@@ -66,23 +66,27 @@ During the run, the program pauses at the final gate. Type `APPROVE` to finish, 
 
 **A blocked run:** `--resume` continues it without repeating steps that already passed.
 
-**Connecting a real AI model (optional):** offline demo mode is the default. To have a real Mistral AI model do the thinking:
+**Real work runs on Claude by default.** A mission that names no model runs on Claude (`claude-opus-5-6`). It needs an API key from the [Claude Console](https://platform.claude.com/keys/api-keys), which bills per use, separately from a Claude subscription:
 
 ```bash
-export MISTRAL_API_KEY=your-key-here        # from console.mistral.ai
-python -m league_harness.cli run examples/missions/example-mission.json --adapter mistral
+export ANTHROPIC_API_KEY=your-key-here
+python -m league_harness.cli run examples/missions/example-mission.json
 ```
 
-The program deliberately spaces out its API calls and waits politely when the service asks it to slow down. Optional settings: `MISTRAL_MODEL` and `MISTRAL_BASE_URL`.
+Without a key the run stops before the first step and says so. It never falls back to demo answers. The first line of each run names the model. To use another provider, add `--adapter <name>`, or set `LEAGUE_ADAPTER` to change the default on your computer (`LEAGUE_ADAPTER=mock` for demo mode).
 
-**It works with many AI providers.** The same team runs on 16 backends — you switch with one flag (`--adapter <name>`) and never change your mission file. Full configuration for each is on the [GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#adapters):
+The program deliberately spaces out its API calls and waits politely when the service asks it to slow down. Optional settings: `ANTHROPIC_MODEL` (for example `claude-sonnet-5-6`, at half the price) and `ANTHROPIC_BASE_URL`.
+
+**It works with many AI providers.** The same team runs on 18 backends — you switch with one flag (`--adapter <name>`) and never change your mission file. Full configuration for each is on the [GitHub Pages site](https://lembeschwifty.github.io/league-of-robots/#adapters):
 
 | Adapter flag | Provider | Environment variables (model is optional; each has a sensible default) | What you need |
 |---|---|---|---|
-| `mock` | Offline demo mode (default) | none | Nothing. No key, no account, no network. |
+| `mock` | Offline demo mode | none | Nothing. No key, no account, no network. |
 | `mistral` | Mistral AI | `MISTRAL_API_KEY` (required) · `MISTRAL_MODEL` · `MISTRAL_BASE_URL` | A Mistral API key, from console.mistral.ai |
 | `mistral-agents` | Mistral Agents API (agents with tools/connectors — the surface of the official `mistralai` SDK's `client.agents.complete()`) | `MISTRAL_API_KEY` (required) · `MISTRAL_AGENT_ID` (required) · `MISTRAL_BASE_URL` | A Mistral API key plus an agent id, from console.mistral.ai |
-| `anthropic` | Anthropic (Claude) | `ANTHROPIC_API_KEY` (required) · `ANTHROPIC_MODEL` · `ANTHROPIC_BASE_URL` | An Anthropic API key |
+| `anthropic` | Anthropic (Claude), the default | `ANTHROPIC_API_KEY` (required) · `ANTHROPIC_MODEL` · `ANTHROPIC_BASE_URL` | An Anthropic API key, from the Claude Console |
+| `openai` | OpenAI (GPT) | `OPENAI_API_KEY` (required) · `OPENAI_GPT_MODEL` · `OPENAI_API_URL` | An OpenAI API key |
+| `openrouter` | OpenRouter: one key for models of many providers | `OPENROUTER_API_KEY` (required) · `OPENROUTER_MODEL` (required) · `OPENROUTER_BASE_URL` | An OpenRouter key with credit |
 | `google` | Google (Gemini) | `GEMINI_API_KEY` (required) · `GOOGLE_MODEL` · `GOOGLE_BASE_URL` | A Google Gemini API key |
 | `huggingface` | Hugging Face Inference Providers (open-weight models — the endpoint `huggingface_hub`'s `InferenceClient` and smolagents use) | `HF_TOKEN` (required) · `HF_MODEL` · `HF_BASE_URL` | An HF token (free tier works); models are Hub ids like `Qwen/Qwen3-32B` |
 | `openai-compat` | Any OpenAI-compatible endpoint: OpenAI, vLLM, llama.cpp, LM Studio, OpenRouter | `OPENAI_BASE_URL` (required) · `OPENAI_API_KEY` (only for remote endpoints) · `OPENAI_MODEL` | The endpoint's base URL; its key if it needs one |
@@ -98,7 +102,105 @@ The program deliberately spaces out its API calls and waits politely when the se
 
 That includes free local models: with Ollama, vLLM, llama.cpp or LM Studio (all named adapters), the whole team runs on your own machine at no cost, with no data leaving it.
 
-If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-sonnet-4-5`, `gemini-2.5-flash`, `Qwen/Qwen3-32B` (Hugging Face), `qwen-max`, `deepseek-chat`, `glm-5.3-flash`, or `kimi-k3`. For Ollama, vLLM, llama.cpp and LM Studio you must tell it which local model is served (`OLLAMA_MODEL`, `VLLM_MODEL`, `LLAMACPP_MODEL`, `LMSTUDIO_MODEL`, or the mission's `model` field); for `mistral-agents` you must set the agent id (`MISTRAL_AGENT_ID`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
+If you don't set a model variable, each provider falls back to a sensible default: `mistral-large-latest`, `claude-opus-5-6`, `gemini-4-hydrogen`, `Qwen/Qwen3-32B` (Hugging Face), `qwen-max`, `deepseek-v4-pro`, `gpt-6.2-sol`, `glm-5.3-flash`, or `kimi-k3`. For Ollama, vLLM, llama.cpp and LM Studio you must tell it which local model is served (`OLLAMA_MODEL`, `VLLM_MODEL`, `LLAMACPP_MODEL`, `LMSTUDIO_MODEL`, or the mission's `model` field); OpenRouter needs `OPENROUTER_MODEL` or that field too; for `mistral-agents` you must set the agent id (`MISTRAL_AGENT_ID`, or the mission's `model` field). Keys are read from environment variables only — never paste a token into a mission file or a chat.
+
+**If an account runs out of credit, the work goes on.** Mistral takes over the step, and DeepSeek if Mistral fails too. This covers the robots' own work and the design reviewers below. Each backup needs its own key (`MISTRAL_API_KEY`, `DEEPSEEK_API_KEY`); without one it is skipped. The run names the backups when it starts, and your next sign-off says who did what and why. The mission's own model takes over again as soon as it has credit. Choose others with `"backups": [{"adapter": "google"}]` in the mission, or none with `"backups": []`.
+
+**Several models can work on the design together.** Add a `design_panel` to a mission, and models from other providers review the design and the prototype before you see them:
+
+```json
+"design_panel": {
+  "reviewers": [
+    {"adapter": "openai"},
+    {"adapter": "mistral"},
+    {"adapter": "deepseek"},
+    {"adapter": "google"}
+  ]
+}
+```
+
+The robot writes a draft. Each reviewer reads it without seeing the other reviews. The robot then accepts or declines every finding, with a reason, and delivers the final version. You read the reviews in `stages.jsonl`, the answers in `challenges.md`, and what the reviewers found unclear about the harness itself in `harness-notes.md`. Each reviewer needs its own key and is billed by its provider.
+
+Try it without keys:
+
+```bash
+python -m league_harness.cli run examples/missions/design-panel-mission.json --adapter mock --auto-approve
+```
+
+**Watch the robots talk.** With `--chat`, the robots ask and answer each other between steps, and what they say reaches every later step. To watch it live in Discord:
+
+1. In your Discord server, open the channel's settings (Edit Channel), then Integrations > Webhooks > New Webhook, and copy its address. Use a private channel if the mission is private: the robots' messages go to Discord.
+2. In the terminal where you run missions, type this, paste the address, and press Enter. Nothing shows while you paste. The address works like a password, so keep it out of chats and files.
+
+```bash
+read -rs LEAGUE_DISCORD_WEBHOOK && export LEAGUE_DISCORD_WEBHOOK
+```
+
+3. Try it with the free demo, then add `--chat` to a real mission:
+
+```bash
+python -m league_harness.cli run examples/missions/example-mission.json --adapter mock --chat
+```
+
+Each robot posts under its own name. You watch in Discord and still sign off in the terminal; nothing written in Discord reaches the robots. Without the address, the chat is only saved as `chat.jsonl` in the run folder. Each answer is an extra model call, at most 3 per step (`"chat_replies"` in the mission file, 0 to 10). `"chat_model"` lets a cheaper model write the answers, and `"chat": true` turns chat on for that mission.
+
+**Give topics their own place (optional).** When one subject needs a longer talk, a robot can open a topic for it, at most 5 per mission, using an open one first. The main channel is for general talk. Forum channels (Discord asks you to enable Community on the server first) each have one purpose, which you write in the mission file, together with the one forum its topics belong in:
+
+```json
+"chat_forums": {
+  "research": {
+    "purpose": "Findings from the daily research, and nothing else.",
+    "post": {"text": "the text of your post in that forum", "link": "right-click the post in Discord, Copy Link"}
+  },
+  "design": {"purpose": "How the tools look and feel."}
+},
+"chat_forum": "research"
+```
+
+Without `chat_forums`, a mission knows two forums, `research` and `projects`. Make one webhook in each forum, and set its address as `LEAGUE_DISCORD_FORUM_WEBHOOK_` plus the forum's name, here `LEAGUE_DISCORD_FORUM_WEBHOOK_RESEARCH` and `LEAGUE_DISCORD_FORUM_WEBHOOK_DESIGN`. Leave "require tags" off in the forum.
+
+Subjects do not cross between forums:
+
+- A robot cannot write in a topic before it has said, for every forum, what belongs there. With a `post`, it says so under your post.
+- The mission decides the forum, never the robot, and two webhooks in one channel are refused.
+- A model checks each message before it enters a forum, which is one extra call. What belongs in another forum is held back; what has no category, or is unclear, goes to the main channel. The check is a judgment and can be wrong.
+
+**Archive what each project makes (optional).** Make a forum channel for it with its own webhook, and set the address as `LEAGUE_DISCORD_FORUM_WEBHOOK_ARTIFACTS`. In a mission with chat on, the harness then posts each step's work there as soon as the step is done: one post per project, one message per version, labelled Design, Prototype, Code, Tests, Reviews, Release or Debrief, with the files attached. A version that did not pass says so, and the next one says what it replaces. Files that seem to hold a password or key are held back; the check knows the common kinds and your own variables, not every secret. Robots cannot post in this forum, and archiving needs no model call. For a mission that already ran:
+
+```bash
+python -m league_harness.cli archive mission.json --run runs/my-mission
+```
+
+**Be mentioned when you are needed (optional).** Set `LEAGUE_DISCORD_OWNER_ID` to your Discord user ID, and the harness mentions you once when a mission waits for your sign-off or is stuck. You still sign off in the terminal.
+
+**Give each robot its own Discord account (optional).** One program keeps the robots' own bots in your server, shown as idle, and makes no model calls. Each bot introduces itself in the attendance channel, pins that, and acknowledges your post in every forum. Reply to any message with "veto" and your reason, and Bender records and pins it; "lift veto" takes it back. Only your account number counts. Missions do not read these vetoes yet.
+
+```bash
+python -m league_harness.cli bots --channels channels.json --tokens bot-tokens.txt --check
+python -m league_harness.cli bots --channels channels.json --tokens bot-tokens.txt
+```
+
+`--check` posts nothing and lists what is still missing, with an invite link for each bot. The tokens file has one `LEAGUE_DISCORD_BOT_<NAME>=token` line per robot; treat it like a password file. `league_harness/roster.py` has the names. The channels file looks like this:
+
+```json
+{
+  "server": "server id",
+  "owner_username": "your Discord username",
+  "attendance": "attendance",
+  "channels": {
+    "attendance": {"channel": "channel id"},
+    "research": {"purpose": "what belongs there", "owner_post": "link to your post in that forum"}
+  }
+}
+```
+
+The start command also waits until nothing is missing, so you can finish the setup while it runs.
+
+A hosted service can run the bots instead of your computer: the `Dockerfile` needs no files, only variables. Put the text of the channels file in `LEAGUE_DISCORD_CHANNELS`, your account number in `LEAGUE_DISCORD_OWNER_ID` (the log tells you the number) and one token per robot. Run both, and the hosted copy stands by. It takes over about three minutes after your computer goes silent and hands back when it returns.
+
+The mission chat cannot delete or rename anything. A webhook cannot read what you write in Discord, so when you edit your post, or reply to a robot there, change the text in the mission file too.
+
+Discord limits how fast messages may arrive, so at the end of a run the harness can take a minute or more to post the last ones.
 
 **The team:**
 
@@ -185,7 +287,7 @@ Fourteen stages, architect through High Council, with your typed sign-off at the
 
 ## Going deeper
 
-The full technical deep dive lives on the GitHub Pages site: **<https://lembeschwifty.github.io/league-of-robots/>** — every adapter's configuration (all 16 backends, streaming, capability negotiation), the portable prompt packs, cost controls, the complete ADR record, all 155 tests per suite, and two complete demo runs you can reproduce offline with zero keys.
+The full technical deep dive lives on the GitHub Pages site: **<https://lembeschwifty.github.io/league-of-robots/>** — every adapter's configuration (all 18 backends, streaming, capability negotiation), the portable prompt packs, cost controls, the complete ADR record, every test suite, and two complete demo runs you can reproduce offline with zero keys.
 
 ## Security note
 
@@ -193,7 +295,7 @@ The full technical deep dive lives on the GitHub Pages site: **<https://lembesch
 
 ## Repository map
 
-- `docs/architecture.md` - component layout and the fourteen ADRs
+- `docs/architecture.md` - component layout and the ADRs
 - `docs/readme-standard.md` - the README standard every League-built project drafts its README with
 - `docs/testing.md` - the complete testing and verification record: suites, verification history, live-run validation, CI, honest limits
 - `docs/index.html` - the GitHub Pages deep dive: pipeline, adapters, prompt packs, cost controls, ADRs, tests, and the demo runs
